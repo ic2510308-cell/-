@@ -1,0 +1,262 @@
+/*
+ * RB022 AIR COPTER PLUS - Motor and ESC Test Tool
+ *
+ * 사용법 (Usage):
+ * 1. 이 파일의 이름을 "MotorTest.ino"로 변경
+ * 2. 프로펠러를 제거하세요! (안전을 위해)
+ * 3. Arduino에 업로드
+ * 4. 시리얼 모니터 열기 (115200 baud)
+ * 5. 각 모터를 순서대로 테스트
+ *
+ * ⚠️ 경고: 프로펠러를 반드시 제거하고 테스트하세요!
+ */
+
+#include <Servo.h>
+#include "config.h"
+
+Servo escFL, escFR, escBL, escBR;
+
+#define TEST_THROTTLE_LOW 1100
+#define TEST_THROTTLE_MED 1300
+#define TEST_THROTTLE_HIGH 1500
+
+void setup() {
+  Serial.begin(SERIAL_BAUD);
+  while (!Serial && millis() < 5000);
+
+  Serial.println(F("========================================"));
+  Serial.println(F("⚠️  RB022 MOTOR TEST TOOL"));
+  Serial.println(F("========================================"));
+  Serial.println();
+  Serial.println(F("⚠️  WARNING: REMOVE PROPELLERS!"));
+  Serial.println(F("⚠️  경고: 프로펠러를 제거하세요!"));
+  Serial.println();
+  Serial.println(F("This tool will test each motor individually."));
+  Serial.println(F("Make sure propellers are REMOVED!"));
+  Serial.println();
+  Serial.println(F("Starting in 5 seconds..."));
+  delay(5000);
+
+  // ESC 초기화
+  Serial.println(F("Initializing ESCs..."));
+  escFL.attach(MOTOR_FL_PIN, MOTOR_MIN, MOTOR_MAX);
+  escFR.attach(MOTOR_FR_PIN, MOTOR_MIN, MOTOR_MAX);
+  escBL.attach(MOTOR_BL_PIN, MOTOR_MIN, MOTOR_MAX);
+  escBR.attach(MOTOR_BR_PIN, MOTOR_MIN, MOTOR_MAX);
+
+  // ESC 캘리브레이션 시퀀스
+  Serial.println(F("Sending ESC initialization signal..."));
+  escFL.writeMicroseconds(MOTOR_ARM);
+  escFR.writeMicroseconds(MOTOR_ARM);
+  escBL.writeMicroseconds(MOTOR_ARM);
+  escBR.writeMicroseconds(MOTOR_ARM);
+  delay(2000);
+
+  Serial.println(F("ESCs initialized!"));
+  Serial.println();
+
+  runMotorTests();
+}
+
+void loop() {
+  Serial.println();
+  Serial.println(F("========================================"));
+  Serial.println(F("Motor Test Menu"));
+  Serial.println(F("========================================"));
+  Serial.println(F("Commands:"));
+  Serial.println(F("  1 - Test Front Left (FL)"));
+  Serial.println(F("  2 - Test Front Right (FR)"));
+  Serial.println(F("  3 - Test Back Left (BL)"));
+  Serial.println(F("  4 - Test Back Right (BR)"));
+  Serial.println(F("  5 - Test All Motors"));
+  Serial.println(F("  6 - Calibrate ESCs"));
+  Serial.println(F("  0 - Stop All Motors"));
+  Serial.println(F("  r - Run Full Test Again"));
+  Serial.println();
+  Serial.print(F("Enter command: "));
+
+  while (!Serial.available()) {
+    delay(10);
+  }
+
+  char cmd = Serial.read();
+  Serial.println(cmd);
+
+  switch (cmd) {
+    case '1':
+      testMotor("Front Left (FL)", escFL);
+      break;
+    case '2':
+      testMotor("Front Right (FR)", escFR);
+      break;
+    case '3':
+      testMotor("Back Left (BL)", escBL);
+      break;
+    case '4':
+      testMotor("Back Right (BR)", escBR);
+      break;
+    case '5':
+      testAllMotors();
+      break;
+    case '6':
+      calibrateESCs();
+      break;
+    case '0':
+      stopAllMotors();
+      break;
+    case 'r':
+    case 'R':
+      runMotorTests();
+      break;
+    default:
+      Serial.println(F("Invalid command!"));
+      break;
+  }
+}
+
+void runMotorTests() {
+  Serial.println(F("========================================"));
+  Serial.println(F("Running Sequential Motor Test"));
+  Serial.println(F("========================================"));
+  Serial.println();
+
+  testMotor("Front Left (FL)", escFL);
+  delay(1000);
+
+  testMotor("Front Right (FR)", escFR);
+  delay(1000);
+
+  testMotor("Back Left (BL)", escBL);
+  delay(1000);
+
+  testMotor("Back Right (BR)", escBR);
+  delay(1000);
+
+  Serial.println();
+  Serial.println(F("Testing all motors together..."));
+  testAllMotors();
+
+  Serial.println();
+  Serial.println(F("========================================"));
+  Serial.println(F("Test Complete!"));
+  Serial.println(F("========================================"));
+}
+
+void testMotor(const char* name, Servo& esc) {
+  Serial.println();
+  Serial.print(F("Testing: "));
+  Serial.println(name);
+
+  Serial.print(F("  Low throttle ("));
+  Serial.print(TEST_THROTTLE_LOW);
+  Serial.println(F("us)"));
+  esc.writeMicroseconds(TEST_THROTTLE_LOW);
+  delay(2000);
+
+  Serial.print(F("  Medium throttle ("));
+  Serial.print(TEST_THROTTLE_MED);
+  Serial.println(F("us)"));
+  esc.writeMicroseconds(TEST_THROTTLE_MED);
+  delay(2000);
+
+  Serial.print(F("  High throttle ("));
+  Serial.print(TEST_THROTTLE_HIGH);
+  Serial.println(F("us)"));
+  esc.writeMicroseconds(TEST_THROTTLE_HIGH);
+  delay(2000);
+
+  Serial.println(F("  Stopping..."));
+  esc.writeMicroseconds(MOTOR_ARM);
+  delay(1000);
+
+  Serial.print(name);
+  Serial.println(F(" - Test complete"));
+}
+
+void testAllMotors() {
+  Serial.println();
+  Serial.println(F("Testing all motors simultaneously..."));
+
+  Serial.print(F("  Low throttle ("));
+  Serial.print(TEST_THROTTLE_LOW);
+  Serial.println(F("us)"));
+  escFL.writeMicroseconds(TEST_THROTTLE_LOW);
+  escFR.writeMicroseconds(TEST_THROTTLE_LOW);
+  escBL.writeMicroseconds(TEST_THROTTLE_LOW);
+  escBR.writeMicroseconds(TEST_THROTTLE_LOW);
+  delay(2000);
+
+  Serial.print(F("  Medium throttle ("));
+  Serial.print(TEST_THROTTLE_MED);
+  Serial.println(F("us)"));
+  escFL.writeMicroseconds(TEST_THROTTLE_MED);
+  escFR.writeMicroseconds(TEST_THROTTLE_MED);
+  escBL.writeMicroseconds(TEST_THROTTLE_MED);
+  escBR.writeMicroseconds(TEST_THROTTLE_MED);
+  delay(2000);
+
+  Serial.println(F("  Stopping..."));
+  stopAllMotors();
+  delay(1000);
+
+  Serial.println(F("All motors - Test complete"));
+}
+
+void stopAllMotors() {
+  Serial.println(F("Stopping all motors..."));
+  escFL.writeMicroseconds(MOTOR_ARM);
+  escFR.writeMicroseconds(MOTOR_ARM);
+  escBL.writeMicroseconds(MOTOR_ARM);
+  escBR.writeMicroseconds(MOTOR_ARM);
+  Serial.println(F("All motors stopped."));
+}
+
+void calibrateESCs() {
+  Serial.println();
+  Serial.println(F("========================================"));
+  Serial.println(F("ESC Calibration"));
+  Serial.println(F("========================================"));
+  Serial.println();
+  Serial.println(F("This will calibrate the ESC throttle range."));
+  Serial.println(F("Make sure battery is DISCONNECTED!"));
+  Serial.println();
+  Serial.println(F("Steps:"));
+  Serial.println(F("1. Disconnect battery"));
+  Serial.println(F("2. Press any key to continue"));
+  Serial.println(F("3. ESCs will be set to MAX throttle"));
+  Serial.println(F("4. Connect battery"));
+  Serial.println(F("5. Wait for ESC beep"));
+  Serial.println(F("6. Press any key to set MIN throttle"));
+  Serial.println();
+  Serial.print(F("Press any key when battery is disconnected..."));
+
+  while (!Serial.available()) delay(10);
+  Serial.read();
+  Serial.println(F("OK"));
+
+  Serial.println();
+  Serial.println(F("Setting MAX throttle..."));
+  escFL.writeMicroseconds(MOTOR_MAX);
+  escFR.writeMicroseconds(MOTOR_MAX);
+  escBL.writeMicroseconds(MOTOR_MAX);
+  escBR.writeMicroseconds(MOTOR_MAX);
+
+  Serial.println(F("Connect battery NOW!"));
+  Serial.println(F("Wait for ESC beep, then press any key..."));
+
+  while (!Serial.available()) delay(10);
+  Serial.read();
+  Serial.println(F("OK"));
+
+  Serial.println();
+  Serial.println(F("Setting MIN throttle..."));
+  escFL.writeMicroseconds(MOTOR_MIN);
+  escFR.writeMicroseconds(MOTOR_MIN);
+  escBL.writeMicroseconds(MOTOR_MIN);
+  escBR.writeMicroseconds(MOTOR_MIN);
+
+  Serial.println();
+  Serial.println(F("Calibration complete!"));
+  Serial.println(F("ESCs should beep to confirm."));
+  Serial.println(F("========================================"));
+}

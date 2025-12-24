@@ -1,0 +1,224 @@
+/*
+ * RB022 AIR COPTER PLUS - Sensor Calibration Tool
+ *
+ * 사용법 (Usage):
+ * 1. 이 파일의 이름을 "SensorCalibration.ino"로 변경
+ * 2. Arduino에 업로드
+ * 3. 드론을 평평한 곳에 놓고 움직이지 않게 고정
+ * 4. 시리얼 모니터 열기 (115200 baud)
+ * 5. 표시되는 오프셋 값을 config.h에 입력
+ *
+ * 주의: 캘리브레이션 중에는 드론을 절대 움직이지 마세요!
+ */
+
+#include <Wire.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+#include <Adafruit_VL53L0X.h>
+
+Adafruit_MPU6050 mpu;
+Adafruit_VL53L0X vl53 = Adafruit_VL53L0X();
+
+#define CALIBRATION_SAMPLES 1000
+#define SERIAL_BAUD 115200
+
+void setup() {
+  Serial.begin(SERIAL_BAUD);
+  while (!Serial && millis() < 5000);
+
+  Serial.println(F("========================================"));
+  Serial.println(F("RB022 Sensor Calibration Tool"));
+  Serial.println(F("========================================"));
+  Serial.println();
+
+  // I2C 초기화
+  Wire.begin();
+
+  // MPU6050 초기화
+  Serial.print(F("Initializing MPU6050... "));
+  if (!mpu.begin()) {
+    Serial.println(F("FAILED!"));
+    Serial.println(F("Check wiring and restart!"));
+    while (1) delay(10);
+  }
+  Serial.println(F("OK"));
+
+  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);
+  mpu.setGyroRange(MPU6050_RANGE_500_DEG);
+  mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+
+  // VL53L0X 초기화
+  Serial.print(F("Initializing VL53L0X... "));
+  if (!vl53.begin()) {
+    Serial.println(F("FAILED!"));
+    Serial.println(F("Check wiring and restart!"));
+    while (1) delay(10);
+  }
+  Serial.println(F("OK"));
+
+  Serial.println();
+  Serial.println(F("========================================"));
+  Serial.println(F("⚠️  IMPORTANT INSTRUCTIONS"));
+  Serial.println(F("========================================"));
+  Serial.println(F("1. Place the drone on a FLAT surface"));
+  Serial.println(F("2. Keep it COMPLETELY STILL"));
+  Serial.println(F("3. Do NOT move or touch the drone"));
+  Serial.println(F("4. Calibration will start in 5 seconds"));
+  Serial.println(F("========================================"));
+  Serial.println();
+
+  delay(5000);
+
+  calibrateSensors();
+}
+
+void loop() {
+  // Display live sensor readings
+  static unsigned long lastPrint = 0;
+  if (millis() - lastPrint > 500) {
+    lastPrint = millis();
+
+    sensors_event_t accel, gyro, temp;
+    mpu.getEvent(&accel, &gyro, &temp);
+
+    VL53L0X_RangingMeasurementData_t measure;
+    vl53.rangingTest(&measure, false);
+
+    Serial.println(F("\n--- Live Sensor Readings ---"));
+    Serial.print(F("Gyro (deg/s): X="));
+    Serial.print(gyro.gyro.x * 57.2958, 2);
+    Serial.print(F(" Y="));
+    Serial.print(gyro.gyro.y * 57.2958, 2);
+    Serial.print(F(" Z="));
+    Serial.println(gyro.gyro.z * 57.2958, 2);
+
+    Serial.print(F("Accel (m/s²): X="));
+    Serial.print(accel.acceleration.x, 2);
+    Serial.print(F(" Y="));
+    Serial.print(accel.acceleration.y, 2);
+    Serial.print(F(" Z="));
+    Serial.println(accel.acceleration.z, 2);
+
+    if (measure.RangeStatus != 4) {
+      Serial.print(F("Distance: "));
+      Serial.print(measure.RangeMilliMeter / 10.0);
+      Serial.println(F(" cm"));
+    } else {
+      Serial.println(F("Distance: Out of range"));
+    }
+  }
+}
+
+void calibrateSensors() {
+  Serial.println(F("Starting calibration..."));
+  Serial.println();
+
+  float gyroXSum = 0, gyroYSum = 0, gyroZSum = 0;
+  float accelXSum = 0, accelYSum = 0, accelZSum = 0;
+  int validSamples = 0;
+
+  // Progress bar
+  Serial.print(F("Progress: ["));
+  int lastPercent = 0;
+
+  for (int i = 0; i < CALIBRATION_SAMPLES; i++) {
+    sensors_event_t accel, gyro, temp;
+    mpu.getEvent(&accel, &gyro, &temp);
+
+    gyroXSum += gyro.gyro.x;
+    gyroYSum += gyro.gyro.y;
+    gyroZSum += gyro.gyro.z;
+
+    accelXSum += accel.acceleration.x;
+    accelYSum += accel.acceleration.y;
+    accelZSum += accel.acceleration.z;
+
+    validSamples++;
+
+    // Update progress bar
+    int percent = (i * 100) / CALIBRATION_SAMPLES;
+    if (percent > lastPercent && percent % 5 == 0) {
+      Serial.print(F("="));
+      lastPercent = percent;
+    }
+
+    delay(5);
+  }
+
+  Serial.println(F("] Done!"));
+  Serial.println();
+
+  // 평균 계산
+  float gyroXOffset = gyroXSum / validSamples;
+  float gyroYOffset = gyroYSum / validSamples;
+  float gyroZOffset = gyroZSum / validSamples;
+
+  float accelXOffset = accelXSum / validSamples;
+  float accelYOffset = accelYSum / validSamples;
+  float accelZOffset = (accelZSum / validSamples) - 9.81; // Z should be 9.81 m/s² when level
+
+  // 결과 출력
+  Serial.println(F("========================================"));
+  Serial.println(F("📊 CALIBRATION RESULTS"));
+  Serial.println(F("========================================"));
+  Serial.println();
+
+  Serial.println(F("Gyroscope Offsets (rad/s):"));
+  Serial.print(F("  X: "));
+  Serial.println(gyroXOffset, 6);
+  Serial.print(F("  Y: "));
+  Serial.println(gyroYOffset, 6);
+  Serial.print(F("  Z: "));
+  Serial.println(gyroZOffset, 6);
+  Serial.println();
+
+  Serial.println(F("Accelerometer Offsets (m/s²):"));
+  Serial.print(F("  X: "));
+  Serial.println(accelXOffset, 6);
+  Serial.print(F("  Y: "));
+  Serial.println(accelYOffset, 6);
+  Serial.print(F("  Z: "));
+  Serial.println(accelZOffset, 6);
+  Serial.println();
+
+  // VL53L0X 테스트
+  Serial.println(F("Distance Sensor Test:"));
+  VL53L0X_RangingMeasurementData_t measure;
+  vl53.rangingTest(&measure, false);
+
+  if (measure.RangeStatus != 4) {
+    Serial.print(F("  Current distance: "));
+    Serial.print(measure.RangeMilliMeter / 10.0);
+    Serial.println(F(" cm"));
+  } else {
+    Serial.println(F("  ⚠️  Sensor out of range or obstructed"));
+  }
+  Serial.println();
+
+  Serial.println(F("========================================"));
+  Serial.println(F("✅ UPDATE config.h WITH THESE VALUES:"));
+  Serial.println(F("========================================"));
+  Serial.println();
+  Serial.println(F("// Gyro offsets (rad/s to deg/s conversion not needed)"));
+  Serial.print(F("#define GYRO_X_OFFSET "));
+  Serial.println(gyroXOffset * 57.2958, 2);
+  Serial.print(F("#define GYRO_Y_OFFSET "));
+  Serial.println(gyroYOffset * 57.2958, 2);
+  Serial.print(F("#define GYRO_Z_OFFSET "));
+  Serial.println(gyroZOffset * 57.2958, 2);
+  Serial.println();
+  Serial.println(F("// Accelerometer offsets"));
+  Serial.print(F("#define ACCEL_X_OFFSET "));
+  Serial.println(accelXOffset, 4);
+  Serial.print(F("#define ACCEL_Y_OFFSET "));
+  Serial.println(accelYOffset, 4);
+  Serial.print(F("#define ACCEL_Z_OFFSET "));
+  Serial.println(accelZOffset, 4);
+  Serial.println();
+
+  Serial.println(F("========================================"));
+  Serial.println(F("Calibration complete!"));
+  Serial.println(F("Check live readings below..."));
+  Serial.println(F("========================================"));
+  Serial.println();
+}
