@@ -2,451 +2,487 @@
  * RB022 AIR COPTER PLUS - Autonomous Hovering Control
  *
  * 기능 (Features):
+ * - 자동 센서 캘리브레이션 (Automatic sensor calibration)
  * - 자동 수직 이륙 (Automatic vertical takeoff)
  * - 지정 고도 호버링 (Hover at specified altitude)
  * - 자동 수직 착륙 (Automatic vertical landing)
  *
  * Required Libraries:
  * - Wire (I2C)
- * - SPI
- * - Servo (ESC control)
- * - Adafruit_MPU6050
  * - Adafruit_VL53L0X
- * - Bitcraze_PMW3901 (or compatible)
+ * - Bitcraze_PMW3901
  */
 
 #include <Wire.h>
-#include <SPI.h>
-#include <Servo.h>
+#include "Adafruit_VL53L0X.h"
+#include "Bitcraze_PMW3901.h"
 #include "config.h"
 
-// Sensor libraries
-#include <Adafruit_MPU6050.h>
-#include <Adafruit_Sensor.h>
-#include <Adafruit_VL53L0X.h>
+// ===== 센서 객체 (Sensor Objects) =====
+Adafruit_VL53L0X lox = Adafruit_VL53L0X();
+VL53L0X_RangingMeasurementData_t measure;
 
-// ===== 전역 객체 (Global Objects) =====
-Adafruit_MPU6050 mpu;
-Adafruit_VL53L0X vl53 = Adafruit_VL53L0X();
-
-// Servo objects for ESC control
-Servo escFL, escFR, escBL, escBR;
+Bitcraze_PMW3901 flow(PMW3901_CS_PIN);
 
 // ===== 비행 상태 (Flight States) =====
 enum FlightState {
-  IDLE,
-  ARMING,
-  TAKEOFF,
-  HOVERING,
-  LANDING,
-  DISARMED
+  CALIBRATION,      // 센서 캘리브레이션
+  WAIT_1SEC,        // 1초 대기
+  CLIMB_TO_TARGET,  // 목표 고도까지 상승
+  HOVER_TARGET,     // 목표 고도에서 호버링
+  DESCEND,          // 하강
+  STOP              // 정지
 };
 
-FlightState currentState = IDLE;
+FlightState state = CALIBRATION;
+unsigned long stateStartTime = 0;
 
-// ===== PID 컨트롤러 구조체 (PID Controller Structure) =====
-struct PIDController {
-  float kp, ki, kd;
-  float integral;
-  float prevError;
-  float maxIntegral;
+// ===== MPU6050 변수 (MPU6050 Variables) =====
+int16_t GyX, GyY, GyZ;
+int16_t GyXOff = 0, GyYOff = 0, GyZOff = 0;
+double GyXR, GyYR, GyZR;
 
-  float compute(float setpoint, float measurement, float dt) {
-    float error = setpoint - measurement;
+// ===== 자세 변수 (Attitude Variables) =====
+double AngleX = 0, AngleY = 0, AngleZ = 0;
+double tAngleX = 0, tAngleY = 0, tAngleZ = 0;
 
-    // Integral with anti-windup
-    integral += error * dt;
-    if (maxIntegral > 0) {
-      integral = constrain(integral, -maxIntegral, maxIntegral);
-    }
+// ===== 고도 변수 (Altitude Variables) =====
+double tHeight = 0;  // 목표 고도
+double cHeight = 0;  // 현재 고도
+double pHeight = 0;  // 이전 고도
+double FrcH = 0;     // 고도 제어 힘
+double SHeight = 0;  // 고도 적분
 
-    // Derivative
-    float derivative = (error - prevError) / dt;
-    prevError = error;
+// ===== 옵티컬 플로우 변수 (Optical Flow Variables) =====
+int16_t deltaX = 0, deltaY = 0;
+double PixelX = 0, PixelY = 0;
+double tPixelX = 0, tPixelY = 0;
+double SPixelX = 0, SPixelY = 0;
 
-    // PID output
-    return (kp * error) + (ki * integral) + (kd * derivative);
-  }
+// ===== 모터 속도 (Motor Speeds) =====
+double SpeedA = 0, SpeedB = 0, SpeedC = 0, SpeedD = 0;
 
-  void reset() {
-    integral = 0;
-    prevError = 0;
-  }
-};
+// ===== 시간 변수 (Time Variables) =====
+long t_prev = 0;
+long t_prev_vl53L0X = 0;
+long t_prev_pwm3901 = 0;
+unsigned long lastVL53Read = 0;
 
-// ===== PID 컨트롤러 인스턴스 (PID Controller Instances) =====
-PIDController altitudePID = {ALT_KP, ALT_KI, ALT_KD, 0, 0, ALT_MAX_INTEGRAL};
-PIDController rollPID = {ROLL_KP, ROLL_KI, ROLL_KD, 0, 0, 0};
-PIDController pitchPID = {PITCH_KP, PITCH_KI, PITCH_KD, 0, 0, 0};
-PIDController yawPID = {YAW_KP, YAW_KI, YAW_KD, 0, 0, 0};
-
-// ===== 센서 데이터 (Sensor Data) =====
-struct SensorData {
-  // MPU6050
-  float gyroX, gyroY, gyroZ;      // deg/s
-  float accelX, accelY, accelZ;   // m/s²
-  float roll, pitch, yaw;         // degrees
-
-  // VL53L0X
-  float altitude;                 // cm
-
-  // PMW3901
-  int16_t flowX, flowY;           // optical flow
-
-  // Timestamps
-  unsigned long lastUpdate;
-} sensors;
-
-// ===== 모터 출력 (Motor Outputs) =====
-int motorFL = MOTOR_ARM;
-int motorFR = MOTOR_ARM;
-int motorBL = MOTOR_ARM;
-int motorBR = MOTOR_ARM;
-
-// ===== 제어 변수 (Control Variables) =====
-unsigned long hoverStartTime = 0;
-unsigned long lastLoopTime = 0;
-float baseThrottle = 0;
-
-// ===== 함수 선언 (Function Declarations) =====
-void initSensors();
-void readSensors();
-void updateAttitude(float dt);
-void controlMotors(float dt);
-void updateFlightState();
-void writeMotors();
-void armMotors();
-void disarmMotors();
+// ===== 센서 플래그 (Sensor Flags) =====
+bool vl53L0X_ready = false;
+bool pwm3901_ready = false;
+int st_bitcraze = 0;
 
 // ===== Setup =====
 void setup() {
-  // 시리얼 통신 초기화
   Serial.begin(SERIAL_BAUD);
-  while (!Serial && millis() < 5000); // Wait for serial or timeout
+  while (!Serial && millis() < 5000);
 
   Serial.println(F("================================="));
   Serial.println(F("RB022 AIR COPTER PLUS"));
-  Serial.println(F("Hovering Control System v1.0"));
+  Serial.println(F("Hovering Control System v2.0"));
   Serial.println(F("================================="));
+  Serial.println();
 
-  // ESC 핀 초기화
-  escFL.attach(MOTOR_FL_PIN, MOTOR_MIN, MOTOR_MAX);
-  escFR.attach(MOTOR_FR_PIN, MOTOR_MIN, MOTOR_MAX);
-  escBL.attach(MOTOR_BL_PIN, MOTOR_MIN, MOTOR_MAX);
-  escBR.attach(MOTOR_BR_PIN, MOTOR_MIN, MOTOR_MAX);
+  // 모터 핀 설정
+  pinMode(MOTOR_A_PIN, OUTPUT);
+  pinMode(MOTOR_B_PIN, OUTPUT);
+  pinMode(MOTOR_C_PIN, OUTPUT);
+  pinMode(MOTOR_D_PIN, OUTPUT);
 
-  pinMode(PMW3901_CS_PIN, OUTPUT);
-  digitalWrite(PMW3901_CS_PIN, HIGH);
+  // 모터 정지
+  analogWrite(MOTOR_A_PIN, 0);
+  analogWrite(MOTOR_B_PIN, 0);
+  analogWrite(MOTOR_C_PIN, 0);
+  analogWrite(MOTOR_D_PIN, 0);
 
-  // 센서 초기화
-  Serial.println(F("Initializing sensors..."));
-  initSensors();
-
-  // 초기 모터 상태 (Armed but not spinning)
-  disarmMotors();
-
-  Serial.println(F("System ready!"));
-  Serial.print(F("Target Altitude: "));
-  Serial.print(TARGET_ALTITUDE_CM);
-  Serial.println(F(" cm"));
-  Serial.print(F("Hover Duration: "));
-  Serial.print(HOVER_DURATION_MS / 1000);
-  Serial.println(F(" seconds"));
-  Serial.println(F(""));
-  Serial.println(F("Starting automated flight sequence in 3 seconds..."));
-
-  delay(3000);
-
-  currentState = ARMING;
-  lastLoopTime = millis();
-}
-
-// ===== Main Loop =====
-void loop() {
-  unsigned long currentTime = millis();
-  float dt = (currentTime - lastLoopTime) / 1000.0; // seconds
-
-  // 제어 주기 유지
-  if (dt < (LOOP_PERIOD_MS / 1000.0)) {
-    return;
-  }
-
-  lastLoopTime = currentTime;
-
-  // 센서 읽기
-  readSensors();
-
-  // 자세 업데이트
-  updateAttitude(dt);
-
-  // 비행 상태 머신 업데이트
-  updateFlightState();
-
-  // 모터 제어
-  controlMotors(dt);
-
-  // 모터 출력
-  writeMotors();
-
-  // 디버그 출력
-  if (DEBUG_ENABLED && (currentTime % 500 < LOOP_PERIOD_MS)) {
-    Serial.print(F("State: "));
-    Serial.print(currentState);
-    Serial.print(F(" | Alt: "));
-    Serial.print(sensors.altitude);
-    Serial.print(F(" cm | R/P/Y: "));
-    Serial.print(sensors.roll, 1);
-    Serial.print(F("/"));
-    Serial.print(sensors.pitch, 1);
-    Serial.print(F("/"));
-    Serial.print(sensors.yaw, 1);
-    Serial.print(F(" | Throttle: "));
-    Serial.println(baseThrottle, 0);
-  }
-}
-
-// ===== 센서 초기화 (Initialize Sensors) =====
-void initSensors() {
   // I2C 초기화
   Wire.begin();
 
   // MPU6050 초기화
-  Serial.print(F("MPU6050... "));
-  if (!mpu.begin()) {
+  Serial.print(F("Initializing MPU6050... "));
+  Wire.beginTransmission(MPU6050_ADDR);
+  Wire.write(0x6b);
+  Wire.write(0);
+  if (Wire.endTransmission(true) == 0) {
+    Serial.println(F("OK"));
+  } else {
     Serial.println(F("FAILED!"));
-    Serial.println(F("Check wiring!"));
     while (1) delay(10);
   }
-  Serial.println(F("OK"));
-
-  // MPU6050 설정
-  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);
-  mpu.setGyroRange(MPU6050_RANGE_500_DEG);
-  mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
 
   // VL53L0X 초기화
-  Serial.print(F("VL53L0X... "));
-  if (!vl53.begin()) {
+  Serial.print(F("Initializing VL53L0X... "));
+  if (!lox.begin()) {
     Serial.println(F("FAILED!"));
     Serial.println(F("Check wiring!"));
     while (1) delay(10);
   }
   Serial.println(F("OK"));
 
-  // PMW3901 초기화 (simplified - needs actual library)
-  Serial.print(F("PMW3901... "));
-  // TODO: Initialize PMW3901 with actual library
-  Serial.println(F("Skipped (add library)"));
+  // PMW3901 초기화
+  Serial.print(F("Initializing PMW3901... "));
+  if (!flow.begin()) {
+    Serial.println(F("FAILED!"));
+    Serial.println(F("Check wiring!"));
+    while (1) delay(10);
+  }
+  Serial.println(F("OK"));
 
-  // 초기 센서 읽기
-  sensors.lastUpdate = millis();
-  sensors.roll = 0;
-  sensors.pitch = 0;
-  sensors.yaw = 0;
+  Serial.println();
+  Serial.println(F("========================================"));
+  Serial.println(F("Starting Sensor Calibration"));
+  Serial.println(F("========================================"));
+  Serial.println(F("⚠️  Keep drone STILL on flat surface!"));
+  Serial.println(F("⚠️  드론을 평평한 곳에 가만히 두세요!"));
+  Serial.println();
+
+  state = CALIBRATION;
+  stateStartTime = millis();
+  t_prev = micros();
 }
 
-// ===== 센서 읽기 (Read Sensors) =====
-void readSensors() {
-  // MPU6050 읽기
-  sensors_event_t accel, gyro, temp;
-  mpu.getEvent(&accel, &gyro, &temp);
+// ===== Main Loop =====
+void loop() {
+  // ===== MPU6050 읽기 (Read MPU6050) =====
+  Wire.beginTransmission(MPU6050_ADDR);
+  Wire.write(0x43);
+  Wire.endTransmission(false);
+  Wire.requestFrom(MPU6050_ADDR, 6, true);
+  GyX = Wire.read() << 8 | Wire.read();
+  GyY = Wire.read() << 8 | Wire.read();
+  GyZ = Wire.read() << 8 | Wire.read();
 
-  sensors.gyroX = gyro.gyro.x * 57.2958; // rad/s to deg/s
-  sensors.gyroY = gyro.gyro.y * 57.2958;
-  sensors.gyroZ = gyro.gyro.z * 57.2958;
-
-  sensors.accelX = accel.acceleration.x;
-  sensors.accelY = accel.acceleration.y;
-  sensors.accelZ = accel.acceleration.z;
-
-  // VL53L0X 읽기
-  VL53L0X_RangingMeasurementData_t measure;
-  vl53.rangingTest(&measure, false);
-
-  if (measure.RangeStatus != 4) {  // 4 = out of range
-    sensors.altitude = measure.RangeMilliMeter / 10.0; // mm to cm
+  // ===== VL53L0X 읽기 (Read VL53L0X) =====
+  if (millis() - lastVL53Read >= VL53L0X_READ_INTERVAL) {
+    lox.rangingTest(&measure, false);
+    if (measure.RangeStatus != 4) {
+      vl53L0X_ready = true;
+    }
+    lastVL53Read = millis();
   }
 
-  // PMW3901 읽기 (simplified)
-  // TODO: Read optical flow from PMW3901
-  sensors.flowX = 0;
-  sensors.flowY = 0;
+  // ===== PMW3901 읽기 (Read PMW3901) =====
+  if (st_bitcraze == 0) {
+    flow.readMotionCount(&deltaX, &deltaY);
+    pwm3901_ready = true;
+  }
+  st_bitcraze++;
+  if (st_bitcraze > 1) st_bitcraze = 0;
 
-  sensors.lastUpdate = millis();
-}
+  // ===== 센서 캘리브레이션 (Sensor Calibration) =====
+  static int32_t GyXSum = 0, GyYSum = 0, GyZSum = 0;
+  static int cnt_sample = CALIBRATION_SAMPLES;
 
-// ===== 자세 업데이트 (Update Attitude) =====
-void updateAttitude(float dt) {
-  // 상보 필터를 사용한 자세 추정
-  // Roll과 Pitch는 가속도계와 자이로 융합
+  if (state == CALIBRATION) {
+    if (cnt_sample > 0) {
+      GyXSum += GyX;
+      GyYSum += GyY;
+      GyZSum += GyZ;
+      cnt_sample--;
 
-  // 가속도계로부터 Roll/Pitch 계산
-  float accelRoll = atan2(sensors.accelY, sensors.accelZ) * 57.2958;
-  float accelPitch = atan2(-sensors.accelX, sqrt(sensors.accelY * sensors.accelY + sensors.accelZ * sensors.accelZ)) * 57.2958;
+      // 진행률 표시
+      if (cnt_sample % 100 == 0) {
+        Serial.print(F("Calibration progress: "));
+        Serial.print(CALIBRATION_SAMPLES - cnt_sample);
+        Serial.print(F(" / "));
+        Serial.println(CALIBRATION_SAMPLES);
+      }
 
-  // 상보 필터 (98% 자이로, 2% 가속도계)
-  sensors.roll = 0.98 * (sensors.roll + sensors.gyroX * dt) + 0.02 * accelRoll;
-  sensors.pitch = 0.98 * (sensors.pitch + sensors.gyroY * dt) + 0.02 * accelPitch;
-  sensors.yaw += sensors.gyroZ * dt;
+      if (cnt_sample == 0) {
+        GyXOff = GyXSum / CALIBRATION_SAMPLES;
+        GyYOff = GyYSum / CALIBRATION_SAMPLES;
+        GyZOff = GyZSum / CALIBRATION_SAMPLES;
 
-  // Yaw 범위 정규화 (-180 to 180)
-  if (sensors.yaw > 180) sensors.yaw -= 360;
-  if (sensors.yaw < -180) sensors.yaw += 360;
-}
+        Serial.println();
+        Serial.println(F("========================================"));
+        Serial.println(F("✅ Calibration Complete!"));
+        Serial.println(F("========================================"));
+        Serial.print(F("Gyro X Offset: ")); Serial.println(GyXOff);
+        Serial.print(F("Gyro Y Offset: ")); Serial.println(GyYOff);
+        Serial.print(F("Gyro Z Offset: ")); Serial.println(GyZOff);
+        Serial.println();
+        Serial.print(F("Target Altitude: ")); Serial.print(TARGET_ALTITUDE_CM); Serial.println(F(" cm"));
+        Serial.print(F("Hover Duration: ")); Serial.print(HOVER_DURATION_MS / 1000); Serial.println(F(" seconds"));
+        Serial.println();
+        Serial.println(F("Starting flight in 1 second..."));
+        Serial.println(F("========================================"));
+        Serial.println();
 
-// ===== 비행 상태 머신 (Flight State Machine) =====
-void updateFlightState() {
-  static unsigned long stateStartTime = millis();
-  unsigned long timeInState = millis() - stateStartTime;
+        state = WAIT_1SEC;
+        stateStartTime = millis();
+      }
+      delay(1);
+      return;
+    }
+  }
 
-  switch (currentState) {
-    case IDLE:
-      // Do nothing
+  // ===== 자이로 오프셋 적용 (Apply Gyro Offset) =====
+  GyX -= GyXOff;
+  GyY -= GyYOff;
+  GyZ -= GyZOff;
+
+  // ===== 자이로 값 변환 (Convert Gyro Values) =====
+  GyXR = GyX / 131.0;  // deg/s (MPU6050 at ±250deg/s range)
+  GyYR = GyY / 131.0;
+  GyZR = GyZ / 131.0;
+
+  // ===== 시간 계산 (Calculate Time) =====
+  long t_now = micros();
+  double dt = (t_now - t_prev) / 1000000.0;
+  t_prev = t_now;
+
+  // ===== 자세 적분 (Integrate Attitude) =====
+  AngleX = AngleX + GyXR * dt;
+  AngleY = AngleY + GyYR * dt;
+  AngleZ = AngleZ + GyZR * dt;
+
+  // ===== 특정 상태에서 자세 리셋 (Reset Attitude in Certain States) =====
+  if (state == CALIBRATION || state == WAIT_1SEC || state == STOP) {
+    AngleX = 0;
+    AngleY = 0;
+    AngleZ = 0;
+  }
+
+  // ===== 자세 오차 계산 (Calculate Attitude Error) =====
+  double eAngleX = tAngleX - AngleX;
+  double eAngleY = tAngleY - AngleY;
+  double eAngleZ = tAngleZ - AngleZ;
+
+  // ===== 자세 PID 제어 (Attitude PID Control) =====
+  double FrcX = ROLL_KP * eAngleX;
+  double FrcY = PITCH_KP * eAngleY;
+  double FrcZ = YAW_KP * eAngleZ;
+
+  FrcX = FrcX + ROLL_KD * -GyXR;
+  FrcY = FrcY + PITCH_KD * -GyYR;
+  FrcZ = FrcZ + YAW_KD * -GyZR;
+
+  // ===== 자세 적분 제어 (Attitude Integral Control) =====
+  static double SFrcX = 0, SFrcY = 0, SFrcZ = 0;
+  SFrcX = SFrcX + ROLL_KI * eAngleX * dt;
+  SFrcY = SFrcY + PITCH_KI * eAngleY * dt;
+  SFrcZ = SFrcZ + YAW_KI * eAngleZ * dt;
+
+  if (state == CALIBRATION || state == WAIT_1SEC || state == STOP) {
+    SFrcX = 0;
+    SFrcY = 0;
+    SFrcZ = 0;
+  }
+
+  FrcX = FrcX + SFrcX;
+  FrcY = FrcY + SFrcY;
+  FrcZ = FrcZ + SFrcZ;
+
+  // ===== 비행 상태 머신 (Flight State Machine) =====
+  unsigned long currentTime = millis();
+  unsigned long elapsed = currentTime - stateStartTime;
+
+  switch (state) {
+    case CALIBRATION:
+      // 캘리브레이션은 위에서 처리됨
       break;
 
-    case ARMING:
-      Serial.println(F(">>> ARMING MOTORS <<<"));
-      armMotors();
-      delay(2000);
-      stateStartTime = millis();
-      currentState = TAKEOFF;
-      Serial.println(F(">>> TAKEOFF <<<"));
+    case WAIT_1SEC:
+      tHeight = 0;
+      tAngleZ = 0;
+
+      if (elapsed >= 1000) {
+        state = CLIMB_TO_TARGET;
+        tHeight = TARGET_ALTITUDE_CM;
+        stateStartTime = millis();
+        Serial.println(F(">>> TAKEOFF <<<"));
+      }
       break;
 
-    case TAKEOFF:
-      // 목표 고도에 도달하면 호버링으로 전환
-      if (sensors.altitude >= (TARGET_ALTITUDE_CM - 10)) {
-        currentState = HOVERING;
-        hoverStartTime = millis();
+    case CLIMB_TO_TARGET:
+      tHeight = TARGET_ALTITUDE_CM;
+      tAngleZ = 0;
+
+      // 목표 고도 도달 확인 (±5cm 범위)
+      if ((cHeight >= (TARGET_ALTITUDE_CM - 5) && cHeight <= (TARGET_ALTITUDE_CM + 5)) || elapsed >= 10000) {
+        state = HOVER_TARGET;
         stateStartTime = millis();
         Serial.println(F(">>> HOVERING <<<"));
         Serial.print(F("Hovering at "));
-        Serial.print(sensors.altitude);
+        Serial.print(cHeight);
         Serial.println(F(" cm"));
       }
       break;
 
-    case HOVERING:
-      // 지정된 시간 동안 호버링
-      if (millis() - hoverStartTime >= HOVER_DURATION_MS) {
-        currentState = LANDING;
+    case HOVER_TARGET:
+      tHeight = TARGET_ALTITUDE_CM;
+      tAngleZ = 0;
+
+      if (elapsed >= HOVER_DURATION_MS) {
+        state = DESCEND;
+        tHeight = 0;
         stateStartTime = millis();
         Serial.println(F(">>> LANDING <<<"));
       }
       break;
 
-    case LANDING:
-      // 지면에 도달하면 모터 정지
-      if (sensors.altitude <= MIN_ALTITUDE_CM || timeInState > 30000) {
-        currentState = DISARMED;
-        stateStartTime = millis();
-        Serial.println(F(">>> DISARMED <<<"));
+    case DESCEND:
+      tHeight = 0;
+      tAngleZ = 0;
+
+      if (cHeight < MIN_ALTITUDE_CM || elapsed >= 30000) {
+        state = STOP;
+        Serial.println(F(">>> STOPPED <<<"));
         Serial.println(F("Flight complete!"));
-        disarmMotors();
       }
       break;
 
-    case DISARMED:
-      // 비행 종료
-      break;
-  }
-}
-
-// ===== 모터 제어 (Control Motors) =====
-void controlMotors(float dt) {
-  if (currentState == IDLE || currentState == DISARMED) {
-    baseThrottle = 0;
-    motorFL = motorFR = motorBL = motorBR = MOTOR_ARM;
-    return;
-  }
-
-  // 고도 제어
-  float targetAltitude = 0;
-
-  switch (currentState) {
-    case ARMING:
-      baseThrottle = MOTOR_IDLE;
-      break;
-
-    case TAKEOFF:
-      targetAltitude = TARGET_ALTITUDE_CM;
-      break;
-
-    case HOVERING:
-      targetAltitude = TARGET_ALTITUDE_CM;
-      break;
-
-    case LANDING:
-      targetAltitude = 0;
+    case STOP:
+      tHeight = 0;
+      tAngleZ = 0;
       break;
   }
 
-  // PID 제어
-  float altitudeCorrection = altitudePID.compute(targetAltitude, sensors.altitude, dt);
-  float rollCorrection = rollPID.compute(0, sensors.roll, dt);
-  float pitchCorrection = pitchPID.compute(0, sensors.pitch, dt);
-  float yawCorrection = yawPID.compute(0, sensors.gyroZ, dt);
+  // ===== 옵티컬 플로우 처리 (Optical Flow Processing) =====
+  if (pwm3901_ready && tAngleX == 0 && tAngleY == 0) {
+    pwm3901_ready = false;
 
-  // 기본 스로틀 계산
-  if (currentState == TAKEOFF) {
-    baseThrottle = MOTOR_IDLE + 100 + altitudeCorrection;
-  } else if (currentState == HOVERING) {
-    baseThrottle = MOTOR_IDLE + 80 + altitudeCorrection;
-  } else if (currentState == LANDING) {
-    baseThrottle = MOTOR_IDLE + 40 + altitudeCorrection;
+    long t_now_pwm3901 = micros();
+    double dt_pwm3901 = (t_now_pwm3901 - t_prev_pwm3901) / 1000000.0;
+    t_prev_pwm3901 = t_now_pwm3901;
+
+    PixelX = PixelX + deltaX * dt_pwm3901;
+    PixelY = PixelY + deltaY * dt_pwm3901;
+
+    if (state == CALIBRATION || state == WAIT_1SEC || state == STOP) {
+      PixelX = 0;
+      PixelY = 0;
+    }
+
+    double ePixelX = tPixelX - PixelX;
+    double ePixelY = tPixelY - PixelY;
+
+    // 옵티컬 플로우 PID
+    tAngleY = -FLOW_KP * ePixelX;
+    tAngleX = -FLOW_KP * ePixelY;
+
+    tAngleY += -FLOW_KD * -deltaX;
+    tAngleX += -FLOW_KD * -deltaY;
+
+    SPixelX += -FLOW_KI * ePixelX * dt_pwm3901;
+    SPixelY += -FLOW_KI * ePixelY * dt_pwm3901;
+
+    if (state == CALIBRATION || state == WAIT_1SEC || state == STOP) {
+      SPixelX = 0;
+      SPixelY = 0;
+    }
+
+    tAngleY += SPixelX;
+    tAngleX += SPixelY;
+
+    if (state == CALIBRATION || state == WAIT_1SEC || state == STOP) {
+      tAngleX = 0;
+      tAngleY = 0;
+    }
+
+    tAngleX = constrain(tAngleX, -MAX_TILT_ANGLE, MAX_TILT_ANGLE);
+    tAngleY = constrain(tAngleY, -MAX_TILT_ANGLE, MAX_TILT_ANGLE);
   }
 
-  // 모터 믹싱 (X-configuration quadcopter)
-  // FL (Front-Left), FR (Front-Right), BL (Back-Left), BR (Back-Right)
-  motorFL = baseThrottle - rollCorrection - pitchCorrection + yawCorrection;
-  motorFR = baseThrottle + rollCorrection - pitchCorrection - yawCorrection;
-  motorBL = baseThrottle - rollCorrection + pitchCorrection - yawCorrection;
-  motorBR = baseThrottle + rollCorrection + pitchCorrection + yawCorrection;
+  // ===== 고도 제어 (Altitude Control) =====
+  if (vl53L0X_ready) {
+    vl53L0X_ready = false;
+    cHeight = measure.RangeMilliMeter / 10.0;
 
-  // 모터 출력 제한
-  motorFL = constrain(motorFL, MOTOR_MIN, MOTOR_MAX);
-  motorFR = constrain(motorFR, MOTOR_MIN, MOTOR_MAX);
-  motorBL = constrain(motorBL, MOTOR_MIN, MOTOR_MAX);
-  motorBR = constrain(motorBR, MOTOR_MIN, MOTOR_MAX);
-}
+    long t_now_vl53L0X = micros();
+    double dt_vl53L0X = (t_now_vl53L0X - t_prev_vl53L0X) / 1000000.0;
+    t_prev_vl53L0X = t_now_vl53L0X;
 
-// ===== 모터 출력 (Write to Motors) =====
-void writeMotors() {
-  // ESC control using Servo library (1000-2000us pulse width)
-  escFL.writeMicroseconds(motorFL);
-  escFR.writeMicroseconds(motorFR);
-  escBL.writeMicroseconds(motorBL);
-  escBR.writeMicroseconds(motorBR);
-}
+    double eHeight = tHeight - cHeight;
 
-// ===== 모터 Arm (Arm Motors) =====
-void armMotors() {
-  Serial.println(F("Arming motors..."));
+    if (state == CLIMB_TO_TARGET) {
+      // 이륙: 최대 스로틀
+      FrcH = CLIMB_THROTTLE;
+      SHeight = 0;
+    }
+    else if (state == DESCEND) {
+      // 착륙: 서서히 감소하는 스로틀
+      static double descentThrottle = HOVER_THROTTLE_BASE;
+      descentThrottle -= 0.5;
 
-  // ESC 초기화 시퀀스
-  motorFL = motorFR = motorBL = motorBR = MOTOR_ARM;
-  writeMotors();
-  delay(1000);
+      if (descentThrottle < 0) descentThrottle = 0;
 
-  motorFL = motorFR = motorBL = motorBR = MOTOR_IDLE;
-  writeMotors();
-  delay(500);
+      FrcH = descentThrottle;
+      SHeight = 0;
+    }
+    else if (state == HOVER_TARGET) {
+      // 호버링: PID 제어
+      FrcH = ALT_KP * eHeight;
 
-  Serial.println(F("Motors armed!"));
-}
+      double dHeight = cHeight - pHeight;
+      pHeight = cHeight;
 
-// ===== 모터 Disarm (Disarm Motors) =====
-void disarmMotors() {
-  Serial.println(F("Disarming motors..."));
+      FrcH += ALT_KD * -dHeight / dt_vl53L0X;
 
-  motorFL = motorFR = motorBL = motorBR = MOTOR_ARM;
-  writeMotors();
+      SHeight += ALT_KI * eHeight * dt_vl53L0X;
+      FrcH += SHeight;
 
-  // PID 리셋
-  altitudePID.reset();
-  rollPID.reset();
-  pitchPID.reset();
-  yawPID.reset();
+      if (FrcH < 0) FrcH = 0;
+      else if (FrcH > MOTOR_MAX) FrcH = MOTOR_MAX;
+    }
+    else {
+      // 기타 상태: 정지
+      SHeight = 0;
+      FrcH = 0;
+    }
+  }
 
-  Serial.println(F("Motors disarmed!"));
+  // ===== 모터 믹싱 (Motor Mixing) =====
+  // X-configuration quadcopter
+  SpeedA = FrcH + FrcZ + FrcY + FrcX;
+  SpeedB = FrcH - FrcZ - FrcY + FrcX;
+  SpeedC = FrcH + FrcZ - FrcY - FrcX;
+  SpeedD = FrcH - FrcZ + FrcY - FrcX;
+
+  // ===== 정지 상태에서 모터 끄기 (Turn off motors in stopped states) =====
+  if (state == CALIBRATION || state == WAIT_1SEC || state == STOP) {
+    SpeedA = 0;
+    SpeedB = 0;
+    SpeedC = 0;
+    SpeedD = 0;
+  }
+
+  // ===== 모터 속도 제한 (Limit Motor Speeds) =====
+  if (SpeedA < MOTOR_MIN) SpeedA = MOTOR_MIN;
+  else if (SpeedA > MOTOR_MAX) SpeedA = MOTOR_MAX;
+  if (SpeedB < MOTOR_MIN) SpeedB = MOTOR_MIN;
+  else if (SpeedB > MOTOR_MAX) SpeedB = MOTOR_MAX;
+  if (SpeedC < MOTOR_MIN) SpeedC = MOTOR_MIN;
+  else if (SpeedC > MOTOR_MAX) SpeedC = MOTOR_MAX;
+  if (SpeedD < MOTOR_MIN) SpeedD = MOTOR_MIN;
+  else if (SpeedD > MOTOR_MAX) SpeedD = MOTOR_MAX;
+
+  // ===== 모터 출력 (Write to Motors) =====
+  analogWrite(MOTOR_A_PIN, SpeedA);
+  analogWrite(MOTOR_B_PIN, SpeedB);
+  analogWrite(MOTOR_C_PIN, SpeedC);
+  analogWrite(MOTOR_D_PIN, SpeedD);
+
+  // ===== 디버그 출력 (Debug Output) =====
+  static int cnt_loop = 0;
+  cnt_loop++;
+  if (cnt_loop % 50 != 0) return;
+
+  if (DEBUG_ENABLED && state != CALIBRATION) {
+    Serial.print(F("State: "));
+    Serial.print(state);
+    Serial.print(F(" | Height: "));
+    Serial.print(cHeight, 1);
+    Serial.print(F(" cm | Target: "));
+    Serial.print(tHeight, 1);
+    Serial.print(F(" cm | FrcH: "));
+    Serial.print(FrcH, 0);
+    Serial.print(F(" | Angle X/Y/Z: "));
+    Serial.print(AngleX, 1);
+    Serial.print(F("/"));
+    Serial.print(AngleY, 1);
+    Serial.print(F("/"));
+    Serial.println(AngleZ, 1);
+  }
 }
