@@ -1,0 +1,1934 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FGO Battle System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Rajdhani:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --color-bg: #0a0a12;
+            --color-bg-secondary: #12121f;
+            --color-gold: #d4af37;
+            --color-gold-dim: #8b7355;
+            --color-quick: #00ff88;
+            --color-arts: #3399ff;
+            --color-buster: #ff3333;
+            --color-hp: #22cc44;
+            --color-hp-low: #cc4422;
+            --color-np: #9966ff;
+            --color-text: #e0e0e0;
+            --color-text-dim: #888;
+            --font-title: 'Cinzel', serif;
+            --font-body: 'Rajdhani', sans-serif;
+        }
+
+        body {
+            font-family: var(--font-body);
+            background: var(--color-bg);
+            color: var(--color-text);
+            min-height: 100vh;
+            background-image:
+                linear-gradient(90deg, rgba(20, 20, 35, 0.3) 1px, transparent 1px),
+                linear-gradient(rgba(20, 20, 35, 0.3) 1px, transparent 1px);
+            background-size: 50px 50px;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 10px;
+        }
+
+        /* Header */
+        .battle-header {
+            text-align: center;
+            padding: 15px 0;
+            border-bottom: 2px solid var(--color-gold-dim);
+            margin-bottom: 15px;
+        }
+
+        .battle-header h1 {
+            font-family: var(--font-title);
+            font-size: 2rem;
+            color: var(--color-gold);
+            text-shadow: 0 0 20px rgba(212, 175, 55, 0.5);
+            letter-spacing: 3px;
+        }
+
+        .turn-info {
+            font-size: 1.1rem;
+            color: var(--color-text-dim);
+            margin-top: 5px;
+        }
+
+        /* Enemy Area */
+        .enemy-area {
+            background: linear-gradient(135deg, rgba(50, 20, 20, 0.8), rgba(30, 10, 10, 0.9));
+            border: 1px solid rgba(255, 50, 50, 0.3);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 15px;
+            position: relative;
+        }
+
+        .enemy-area::before {
+            content: 'ENEMY';
+            position: absolute;
+            top: -12px;
+            left: 20px;
+            background: var(--color-bg);
+            padding: 0 10px;
+            font-family: var(--font-title);
+            color: var(--color-buster);
+            font-size: 0.9rem;
+            letter-spacing: 2px;
+        }
+
+        .servant-card {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            padding: 15px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+        }
+
+        .servant-icon {
+            width: 80px;
+            height: 80px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.5rem;
+            font-weight: bold;
+            border: 3px solid;
+            position: relative;
+        }
+
+        .servant-icon.saber { border-color: #4488ff; background: linear-gradient(135deg, #1a1a3a, #2a2a5a); }
+        .servant-icon.archer { border-color: #88ff44; background: linear-gradient(135deg, #1a3a1a, #2a5a2a); }
+        .servant-icon.lancer { border-color: #ff4488; background: linear-gradient(135deg, #3a1a1a, #5a2a2a); }
+        .servant-icon.rider { border-color: #ff88ff; background: linear-gradient(135deg, #3a1a3a, #5a2a5a); }
+        .servant-icon.caster { border-color: #ffff44; background: linear-gradient(135deg, #3a3a1a, #5a5a2a); }
+        .servant-icon.assassin { border-color: #888888; background: linear-gradient(135deg, #2a2a2a, #3a3a3a); }
+        .servant-icon.berserker { border-color: #ff4444; background: linear-gradient(135deg, #4a1a1a, #6a2a2a); }
+        .servant-icon.shielder { border-color: #44ffff; background: linear-gradient(135deg, #1a3a3a, #2a5a5a); }
+
+        .class-badge {
+            position: absolute;
+            bottom: -8px;
+            right: -8px;
+            font-size: 0.6rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: rgba(0, 0, 0, 0.8);
+            border: 1px solid var(--color-gold-dim);
+            color: var(--color-gold);
+        }
+
+        .servant-info {
+            flex: 1;
+        }
+
+        .servant-name {
+            font-family: var(--font-title);
+            font-size: 1.3rem;
+            color: var(--color-gold);
+            margin-bottom: 10px;
+        }
+
+        .stat-bar {
+            height: 20px;
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 10px;
+            overflow: hidden;
+            margin-bottom: 8px;
+            position: relative;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .stat-bar-fill {
+            height: 100%;
+            transition: width 0.5s ease-out;
+            position: relative;
+        }
+
+        .stat-bar-fill.hp {
+            background: linear-gradient(90deg, var(--color-hp), #44ee66);
+        }
+
+        .stat-bar-fill.hp.low {
+            background: linear-gradient(90deg, var(--color-hp-low), #ff6644);
+        }
+
+        .stat-bar-fill.np {
+            background: linear-gradient(90deg, var(--color-np), #bb88ff);
+        }
+
+        .stat-bar-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 0.8rem;
+            font-weight: bold;
+            text-shadow: 1px 1px 2px black;
+            white-space: nowrap;
+        }
+
+        .status-effects {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+            margin-top: 8px;
+        }
+
+        .status-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            font-weight: bold;
+            position: relative;
+        }
+
+        .status-icon.buff { background: rgba(0, 200, 100, 0.3); border: 1px solid #00cc66; }
+        .status-icon.debuff { background: rgba(200, 50, 50, 0.3); border: 1px solid #cc4444; }
+        .status-icon.special { background: rgba(200, 150, 50, 0.3); border: 1px solid #ccaa44; }
+
+        .status-turns {
+            position: absolute;
+            bottom: -4px;
+            right: -4px;
+            font-size: 0.6rem;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 1px 4px;
+            border-radius: 3px;
+        }
+
+        /* Battle Log */
+        .battle-log {
+            background: linear-gradient(135deg, rgba(20, 20, 35, 0.9), rgba(15, 15, 25, 0.95));
+            border: 1px solid rgba(100, 100, 150, 0.3);
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 15px;
+            max-height: 180px;
+            overflow-y: auto;
+        }
+
+        .battle-log::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .battle-log::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 4px;
+        }
+
+        .battle-log::-webkit-scrollbar-thumb {
+            background: var(--color-gold-dim);
+            border-radius: 4px;
+        }
+
+        .log-entry {
+            padding: 5px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+
+        .log-entry:last-child {
+            border-bottom: none;
+        }
+
+        .log-entry.damage { color: #ff6666; }
+        .log-entry.heal { color: #66ff66; }
+        .log-entry.np { color: #cc88ff; }
+        .log-entry.crit { color: #ffff00; font-weight: bold; }
+        .log-entry.chain { color: var(--color-gold); font-weight: bold; }
+        .log-entry.skill { color: #88ccff; }
+        .log-entry.turn { color: var(--color-gold); font-family: var(--font-title); border-top: 1px solid var(--color-gold-dim); margin-top: 10px; padding-top: 10px; }
+
+        /* Player Area */
+        .player-area {
+            background: linear-gradient(135deg, rgba(20, 30, 50, 0.8), rgba(10, 20, 40, 0.9));
+            border: 1px solid rgba(50, 100, 200, 0.3);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 15px;
+            position: relative;
+        }
+
+        .player-area::before {
+            content: 'PARTY';
+            position: absolute;
+            top: -12px;
+            left: 20px;
+            background: var(--color-bg);
+            padding: 0 10px;
+            font-family: var(--font-title);
+            color: var(--color-arts);
+            font-size: 0.9rem;
+            letter-spacing: 2px;
+        }
+
+        .player-servants {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 15px;
+        }
+
+        .player-servant {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            padding: 15px;
+            border: 2px solid transparent;
+            transition: all 0.3s;
+        }
+
+        .player-servant.active {
+            border-color: var(--color-gold);
+            box-shadow: 0 0 15px rgba(212, 175, 55, 0.3);
+        }
+
+        .player-servant.dead {
+            opacity: 0.4;
+            filter: grayscale(100%);
+        }
+
+        .skills-container {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .skill-btn {
+            flex: 1;
+            padding: 8px 4px;
+            background: linear-gradient(135deg, rgba(50, 50, 80, 0.8), rgba(30, 30, 60, 0.9));
+            border: 1px solid rgba(100, 100, 150, 0.5);
+            border-radius: 6px;
+            color: var(--color-text);
+            cursor: pointer;
+            font-family: var(--font-body);
+            font-size: 0.75rem;
+            transition: all 0.3s;
+            position: relative;
+        }
+
+        .skill-btn:hover:not(:disabled) {
+            background: linear-gradient(135deg, rgba(70, 70, 100, 0.9), rgba(50, 50, 80, 1));
+            border-color: var(--color-gold);
+            transform: translateY(-2px);
+        }
+
+        .skill-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .skill-btn .cooldown {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            background: rgba(200, 50, 50, 0.9);
+            color: white;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            font-weight: bold;
+        }
+
+        .np-button {
+            margin-top: 10px;
+            width: 100%;
+            padding: 10px;
+            background: linear-gradient(135deg, rgba(100, 50, 150, 0.8), rgba(80, 30, 120, 0.9));
+            border: 2px solid var(--color-np);
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-family: var(--font-title);
+            font-size: 0.9rem;
+            letter-spacing: 1px;
+            transition: all 0.3s;
+        }
+
+        .np-button:hover:not(:disabled) {
+            background: linear-gradient(135deg, rgba(130, 70, 180, 0.9), rgba(100, 50, 150, 1));
+            box-shadow: 0 0 20px rgba(150, 100, 255, 0.5);
+            transform: scale(1.02);
+        }
+
+        .np-button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            border-color: rgba(150, 100, 255, 0.3);
+        }
+
+        .np-button.active {
+            background: linear-gradient(135deg, rgba(180, 100, 255, 0.9), rgba(150, 80, 220, 1));
+            box-shadow: 0 0 25px rgba(150, 100, 255, 0.7);
+            animation: npPulse 1s infinite;
+        }
+
+        @keyframes npPulse {
+            0%, 100% { box-shadow: 0 0 25px rgba(150, 100, 255, 0.7); }
+            50% { box-shadow: 0 0 35px rgba(150, 100, 255, 0.9); }
+        }
+
+        /* Critical Stars Display */
+        .stars-display {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 10px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+
+        .stars-icon {
+            font-size: 1.5rem;
+            color: #ffdd44;
+            text-shadow: 0 0 10px rgba(255, 220, 68, 0.5);
+        }
+
+        .stars-count {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #ffdd44;
+        }
+
+        .crit-chance {
+            font-size: 0.9rem;
+            color: var(--color-text-dim);
+        }
+
+        /* Card Selection Area */
+        .card-area {
+            background: linear-gradient(135deg, rgba(25, 25, 40, 0.9), rgba(20, 20, 35, 0.95));
+            border: 1px solid rgba(100, 100, 150, 0.3);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 15px;
+        }
+
+        .card-area-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .card-area-title {
+            font-family: var(--font-title);
+            font-size: 1.1rem;
+            color: var(--color-gold);
+        }
+
+        .cards-remaining {
+            font-size: 0.9rem;
+            color: var(--color-text-dim);
+        }
+
+        .command-cards {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .command-card {
+            width: 100px;
+            height: 140px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border: 3px solid transparent;
+            overflow: hidden;
+        }
+
+        .command-card::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            opacity: 0.9;
+            z-index: 0;
+        }
+
+        .command-card.quick::before {
+            background: linear-gradient(135deg, #004433, #006644);
+        }
+        .command-card.quick { border-color: var(--color-quick); }
+
+        .command-card.arts::before {
+            background: linear-gradient(135deg, #002255, #003377);
+        }
+        .command-card.arts { border-color: var(--color-arts); }
+
+        .command-card.buster::before {
+            background: linear-gradient(135deg, #441111, #662222);
+        }
+        .command-card.buster { border-color: var(--color-buster); }
+
+        .command-card:hover {
+            transform: translateY(-10px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .command-card.selected {
+            transform: translateY(-20px);
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.6);
+        }
+
+        .command-card.selected::after {
+            content: '';
+            position: absolute;
+            inset: -3px;
+            border: 3px solid var(--color-gold);
+            border-radius: 12px;
+            animation: cardGlow 1s infinite;
+        }
+
+        @keyframes cardGlow {
+            0%, 100% { box-shadow: 0 0 10px var(--color-gold); }
+            50% { box-shadow: 0 0 25px var(--color-gold); }
+        }
+
+        .card-type {
+            font-family: var(--font-title);
+            font-size: 1rem;
+            font-weight: bold;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+            z-index: 1;
+            letter-spacing: 1px;
+        }
+
+        .card-servant {
+            font-size: 0.7rem;
+            color: rgba(255, 255, 255, 0.8);
+            margin-top: 5px;
+            z-index: 1;
+            text-align: center;
+            padding: 0 5px;
+        }
+
+        .card-order {
+            position: absolute;
+            top: 8px;
+            left: 8px;
+            width: 24px;
+            height: 24px;
+            background: var(--color-gold);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.9rem;
+            font-weight: bold;
+            color: black;
+            z-index: 2;
+        }
+
+        .chain-badge {
+            position: absolute;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 0.65rem;
+            font-weight: bold;
+            color: white;
+            z-index: 2;
+            white-space: nowrap;
+        }
+
+        .chain-badge.brave { background: linear-gradient(90deg, #ff6600, #ffaa00); }
+        .chain-badge.quick-chain { background: var(--color-quick); color: black; }
+        .chain-badge.arts-chain { background: var(--color-arts); }
+        .chain-badge.buster-chain { background: var(--color-buster); }
+        .chain-badge.mighty { background: linear-gradient(90deg, var(--color-quick), var(--color-arts), var(--color-buster)); }
+
+        /* Action Buttons */
+        .action-area {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+
+        .action-btn {
+            padding: 15px 40px;
+            font-family: var(--font-title);
+            font-size: 1.1rem;
+            letter-spacing: 2px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .attack-btn {
+            background: linear-gradient(135deg, #cc3333, #aa2222);
+            color: white;
+            border: 2px solid #ff4444;
+        }
+
+        .attack-btn:hover:not(:disabled) {
+            background: linear-gradient(135deg, #ee4444, #cc3333);
+            box-shadow: 0 0 30px rgba(255, 50, 50, 0.5);
+            transform: scale(1.05);
+        }
+
+        .attack-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .reset-btn {
+            background: linear-gradient(135deg, #555555, #444444);
+            color: white;
+            border: 2px solid #666666;
+        }
+
+        .reset-btn:hover {
+            background: linear-gradient(135deg, #666666, #555555);
+        }
+
+        .swap-btn {
+            background: linear-gradient(135deg, #4466aa, #335599);
+            color: white;
+            border: 2px solid #5577bb;
+        }
+
+        .swap-btn:hover:not(:disabled) {
+            background: linear-gradient(135deg, #5577bb, #4466aa);
+        }
+
+        /* Effects */
+        .screen-flash {
+            position: fixed;
+            inset: 0;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 1000;
+            transition: opacity 0.1s;
+        }
+
+        .screen-flash.active {
+            opacity: 0.6;
+        }
+
+        .screen-shake {
+            animation: shake 0.5s ease-in-out;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-10px); }
+            40% { transform: translateX(10px); }
+            60% { transform: translateX(-10px); }
+            80% { transform: translateX(10px); }
+        }
+
+        /* Victory/Defeat Overlay */
+        .game-over-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            z-index: 100;
+        }
+
+        .game-over-overlay.active {
+            display: flex;
+        }
+
+        .game-over-text {
+            font-family: var(--font-title);
+            font-size: 4rem;
+            margin-bottom: 30px;
+            text-shadow: 0 0 50px currentColor;
+        }
+
+        .game-over-text.victory { color: var(--color-gold); }
+        .game-over-text.defeat { color: var(--color-buster); }
+
+        .restart-btn {
+            padding: 20px 50px;
+            font-family: var(--font-title);
+            font-size: 1.3rem;
+            background: linear-gradient(135deg, var(--color-gold), var(--color-gold-dim));
+            color: black;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .restart-btn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 30px var(--color-gold);
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .battle-header h1 {
+                font-size: 1.5rem;
+            }
+
+            .servant-card {
+                flex-direction: column;
+                text-align: center;
+            }
+
+            .command-card {
+                width: 80px;
+                height: 110px;
+            }
+
+            .command-cards {
+                gap: 10px;
+            }
+
+            .action-btn {
+                padding: 12px 25px;
+                font-size: 0.9rem;
+            }
+
+            .player-servants {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Loading screen */
+        .loading {
+            position: fixed;
+            inset: 0;
+            background: var(--color-bg);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+            transition: opacity 0.5s;
+        }
+
+        .loading.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .loading-text {
+            font-family: var(--font-title);
+            font-size: 2rem;
+            color: var(--color-gold);
+            animation: loadPulse 1.5s infinite;
+        }
+
+        @keyframes loadPulse {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="loading" id="loading">
+        <div class="loading-text">LOADING...</div>
+    </div>
+
+    <div class="screen-flash" id="screenFlash"></div>
+
+    <div class="game-over-overlay" id="gameOverOverlay">
+        <div class="game-over-text" id="gameOverText">VICTORY</div>
+        <button class="restart-btn" onclick="restartGame()">RESTART</button>
+    </div>
+
+    <div class="container" id="gameContainer">
+        <header class="battle-header">
+            <h1>FATE/GRAND ORDER</h1>
+            <div class="turn-info">Turn <span id="turnNumber">1</span> | Cards Remaining: <span id="cardsRemaining">15</span></div>
+        </header>
+
+        <!-- Enemy Area -->
+        <section class="enemy-area" id="enemyArea">
+            <!-- Dynamically generated -->
+        </section>
+
+        <!-- Battle Log -->
+        <section class="battle-log" id="battleLog">
+            <div class="log-entry turn">Battle Start!</div>
+        </section>
+
+        <!-- Critical Stars -->
+        <div class="stars-display">
+            <span class="stars-icon">★</span>
+            <span class="stars-count" id="starsCount">0</span>
+            <span class="crit-chance">(Crit: <span id="critChance">0</span>%)</span>
+        </div>
+
+        <!-- Player Area -->
+        <section class="player-area" id="playerArea">
+            <div class="player-servants" id="playerServants">
+                <!-- Dynamically generated -->
+            </div>
+        </section>
+
+        <!-- Card Selection Area -->
+        <section class="card-area" id="cardArea">
+            <div class="card-area-header">
+                <span class="card-area-title">COMMAND CARDS</span>
+                <span class="cards-remaining">Select 3 cards in order</span>
+            </div>
+            <div class="command-cards" id="commandCards">
+                <!-- Dynamically generated -->
+            </div>
+        </section>
+
+        <!-- Action Buttons -->
+        <div class="action-area">
+            <button class="action-btn reset-btn" onclick="resetCardSelection()">RESET</button>
+            <button class="action-btn attack-btn" id="attackBtn" onclick="executeAttack()" disabled>ATTACK</button>
+        </div>
+    </div>
+
+    <script>
+        // ==================== UTILITY FUNCTIONS ====================
+        const formatNumber = (num) => Math.floor(num).toLocaleString();
+        const random = (min, max) => Math.random() * (max - min) + min;
+        const randomInt = (min, max) => Math.floor(random(min, max + 1));
+        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+        const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
+
+        // ==================== GAME CONSTANTS ====================
+        const CARD_TYPES = { QUICK: 'quick', ARTS: 'arts', BUSTER: 'buster' };
+        const CLASSES = {
+            SABER: 'saber', ARCHER: 'archer', LANCER: 'lancer',
+            RIDER: 'rider', CASTER: 'caster', ASSASSIN: 'assassin',
+            BERSERKER: 'berserker', SHIELDER: 'shielder'
+        };
+
+        const CLASS_ATK_MOD = {
+            [CLASSES.SABER]: 1.0,
+            [CLASSES.ARCHER]: 0.95,
+            [CLASSES.LANCER]: 1.05,
+            [CLASSES.RIDER]: 1.0,
+            [CLASSES.CASTER]: 0.9,
+            [CLASSES.ASSASSIN]: 0.9,
+            [CLASSES.BERSERKER]: 1.1,
+            [CLASSES.SHIELDER]: 1.0
+        };
+
+        const CARD_BASE_VALUE = {
+            [CARD_TYPES.QUICK]: 0.9,
+            [CARD_TYPES.ARTS]: 0.9,
+            [CARD_TYPES.BUSTER]: 1.5
+        };
+
+        const CARD_NP_GAIN = {
+            [CARD_TYPES.QUICK]: 0.8,
+            [CARD_TYPES.ARTS]: 3.0,
+            [CARD_TYPES.BUSTER]: 0.5
+        };
+
+        const CARD_STAR_GAIN = {
+            [CARD_TYPES.QUICK]: 3.5,
+            [CARD_TYPES.ARTS]: 0.5,
+            [CARD_TYPES.BUSTER]: 0.3
+        };
+
+        const POSITION_MOD = [1.0, 1.5, 1.8];
+
+        // Class advantage triangles
+        const KNIGHT_TRIANGLE = [CLASSES.SABER, CLASSES.LANCER, CLASSES.ARCHER];
+        const CAVALRY_TRIANGLE = [CLASSES.RIDER, CLASSES.CASTER, CLASSES.ASSASSIN];
+
+        function getClassAdvantage(attackerClass, defenderClass) {
+            // Berserker special case
+            if (attackerClass === CLASSES.BERSERKER) return 1.5;
+            if (defenderClass === CLASSES.BERSERKER) return 2.0;
+
+            // Shielder is neutral
+            if (attackerClass === CLASSES.SHIELDER || defenderClass === CLASSES.SHIELDER) return 1.0;
+
+            // Knight triangle: Saber > Lancer > Archer > Saber
+            const knightIdx = KNIGHT_TRIANGLE.indexOf(attackerClass);
+            const knightDefIdx = KNIGHT_TRIANGLE.indexOf(defenderClass);
+            if (knightIdx !== -1 && knightDefIdx !== -1) {
+                if ((knightIdx + 1) % 3 === knightDefIdx) return 2.0; // Advantage
+                if ((knightDefIdx + 1) % 3 === knightIdx) return 0.5; // Disadvantage
+            }
+
+            // Cavalry triangle: Rider > Caster > Assassin > Rider
+            const cavIdx = CAVALRY_TRIANGLE.indexOf(attackerClass);
+            const cavDefIdx = CAVALRY_TRIANGLE.indexOf(defenderClass);
+            if (cavIdx !== -1 && cavDefIdx !== -1) {
+                if ((cavIdx + 1) % 3 === cavDefIdx) return 2.0;
+                if ((cavDefIdx + 1) % 3 === cavIdx) return 0.5;
+            }
+
+            return 1.0; // Neutral
+        }
+
+        // ==================== SERVANT DATA ====================
+        const SERVANT_DATA = {
+            artoria: {
+                id: 'artoria',
+                name: 'Artoria Pendragon',
+                class: CLASSES.SABER,
+                icon: '⚔️',
+                atk: 12000,
+                maxHp: 13000,
+                cards: [CARD_TYPES.BUSTER, CARD_TYPES.ARTS, CARD_TYPES.QUICK, CARD_TYPES.BUSTER, CARD_TYPES.ARTS],
+                npType: CARD_TYPES.BUSTER,
+                npTarget: 'aoe',
+                npName: 'Excalibur',
+                npMult: 4.0,
+                npGainRate: 1.0,
+                starGenRate: 1.0,
+                skills: [
+                    { name: 'Charisma A', desc: 'Party ATK +10%', maxCd: 7, effect: 'partyAtkUp', value: 0.10, duration: 3 },
+                    { name: 'Mana Burst A', desc: 'Self Buster +20%', maxCd: 6, effect: 'selfBusterUp', value: 0.20, duration: 1 },
+                    { name: 'Instinct C', desc: 'Gain 5 Stars', maxCd: 7, effect: 'gainStars', value: 5 }
+                ]
+            },
+            emiya: {
+                id: 'emiya',
+                name: 'Emiya',
+                class: CLASSES.ARCHER,
+                icon: '🏹',
+                atk: 9500,
+                maxHp: 11000,
+                cards: [CARD_TYPES.QUICK, CARD_TYPES.ARTS, CARD_TYPES.QUICK, CARD_TYPES.BUSTER, CARD_TYPES.ARTS],
+                npType: CARD_TYPES.ARTS,
+                npTarget: 'aoe',
+                npName: 'Unlimited Blade Works',
+                npMult: 3.5,
+                npGainRate: 1.2,
+                starGenRate: 1.1,
+                skills: [
+                    { name: 'Clairvoyance C', desc: 'Crit Rate +30%', maxCd: 6, effect: 'critUp', value: 0.30, duration: 3 },
+                    { name: 'Thrift C', desc: 'Self Arts +15%', maxCd: 5, effect: 'selfArtsUp', value: 0.15, duration: 1 },
+                    { name: 'Magus Killer', desc: 'Enemy NP Seal', maxCd: 6, effect: 'npSeal', duration: 1 }
+                ]
+            },
+            cu: {
+                id: 'cu',
+                name: 'Cu Chulainn',
+                class: CLASSES.LANCER,
+                icon: '🔱',
+                atk: 11500,
+                maxHp: 14000,
+                cards: [CARD_TYPES.BUSTER, CARD_TYPES.QUICK, CARD_TYPES.BUSTER, CARD_TYPES.ARTS, CARD_TYPES.BUSTER],
+                npType: CARD_TYPES.BUSTER,
+                npTarget: 'st',
+                npName: 'Gae Bolg',
+                npMult: 6.0,
+                npGainRate: 0.9,
+                starGenRate: 1.2,
+                skills: [
+                    { name: 'Battle Cont. A', desc: 'Guts (1 time)', maxCd: 8, effect: 'guts', value: 1 },
+                    { name: 'Diarmuid Trans.', desc: 'Buster +20%, Evade', maxCd: 7, effect: 'selfBusterUpEvade', value: 0.20, duration: 1 },
+                    { name: 'Prancing', desc: 'Quick +15%, NP +30%', maxCd: 6, effect: 'selfQuickNpCharge', quickValue: 0.15, npValue: 30, duration: 1 }
+                ]
+            },
+            heracles: {
+                id: 'heracles',
+                name: 'Heracles',
+                class: CLASSES.BERSERKER,
+                icon: '💀',
+                atk: 15000,
+                maxHp: 30000,
+                cards: [CARD_TYPES.BUSTER, CARD_TYPES.BUSTER, CARD_TYPES.ARTS, CARD_TYPES.BUSTER, CARD_TYPES.BUSTER],
+                npType: CARD_TYPES.BUSTER,
+                npTarget: 'st',
+                npName: 'Nine Lives',
+                npMult: 7.0,
+                npGainRate: 0.7,
+                starGenRate: 0.5,
+                isEnemy: true,
+                skills: [
+                    { name: 'Buster Up', desc: 'Self Buster +25%', maxCd: 5, effect: 'selfBusterUp', value: 0.25, duration: 3 },
+                    { name: 'God Slayer', desc: 'Enemy Def -20%', maxCd: 6, effect: 'enemyDefDown', value: 0.20, duration: 3 },
+                    { name: "Heaven's Feel", desc: 'NP +40%', maxCd: 7, effect: 'selfNpCharge', value: 40 }
+                ]
+            }
+        };
+
+        // ==================== GAME STATE ====================
+        let gameState = {
+            turn: 1,
+            phase: 'skill', // 'skill', 'card', 'attack', 'enemy', 'result'
+
+            playerServants: [],
+            enemyServants: [],
+
+            cardDeck: [],
+            drawnCards: [],
+            usedCards: [],
+            selectedCards: [],
+
+            criticalStars: 0,
+            critBonusPercent: 0,
+
+            npQueue: [], // Servants with NP activated
+
+            battleLog: []
+        };
+
+        // ==================== SERVANT CLASS ====================
+        class Servant {
+            constructor(data, isEnemy = false) {
+                this.id = data.id;
+                this.name = data.name;
+                this.class = data.class;
+                this.icon = data.icon;
+                this.baseAtk = data.atk;
+                this.maxHp = data.maxHp;
+                this.hp = data.maxHp;
+                this.cards = [...data.cards];
+                this.npType = data.npType;
+                this.npTarget = data.npTarget;
+                this.npName = data.npName;
+                this.npMult = data.npMult;
+                this.npGainRate = data.npGainRate || 1.0;
+                this.starGenRate = data.starGenRate || 1.0;
+                this.npGauge = 0;
+                this.isEnemy = isEnemy;
+
+                this.skills = data.skills.map(s => ({
+                    ...s,
+                    currentCd: 0
+                }));
+
+                this.buffs = [];
+                this.debuffs = [];
+                this.guts = 0;
+                this.evade = 0;
+                this.stunned = false;
+                this.npSealed = false;
+            }
+
+            get atk() {
+                let mod = 1.0;
+                this.buffs.forEach(b => {
+                    if (b.type === 'atkUp') mod += b.value;
+                });
+                this.debuffs.forEach(d => {
+                    if (d.type === 'atkDown') mod -= d.value;
+                });
+                return Math.floor(this.baseAtk * Math.max(0.1, mod));
+            }
+
+            get defMod() {
+                let mod = 1.0;
+                this.buffs.forEach(b => {
+                    if (b.type === 'defUp') mod -= b.value;
+                });
+                this.debuffs.forEach(d => {
+                    if (d.type === 'defDown') mod += d.value;
+                });
+                return mod;
+            }
+
+            getCardMod(cardType) {
+                let mod = 1.0;
+                this.buffs.forEach(b => {
+                    if (b.type === 'busterUp' && cardType === CARD_TYPES.BUSTER) mod += b.value;
+                    if (b.type === 'artsUp' && cardType === CARD_TYPES.ARTS) mod += b.value;
+                    if (b.type === 'quickUp' && cardType === CARD_TYPES.QUICK) mod += b.value;
+                });
+                return mod;
+            }
+
+            isAlive() {
+                return this.hp > 0;
+            }
+
+            takeDamage(damage) {
+                if (this.evade > 0) {
+                    this.evade--;
+                    addLog(`${this.name} evaded the attack!`, 'skill');
+                    return 0;
+                }
+
+                const actualDamage = Math.floor(damage * this.defMod);
+                this.hp = Math.max(0, this.hp - actualDamage);
+
+                if (this.hp <= 0 && this.guts > 0) {
+                    this.guts--;
+                    this.hp = 1;
+                    addLog(`${this.name} survived with Guts!`, 'heal');
+                }
+
+                return actualDamage;
+            }
+
+            heal(amount) {
+                const before = this.hp;
+                this.hp = Math.min(this.maxHp, this.hp + amount);
+                return this.hp - before;
+            }
+
+            chargeNp(amount) {
+                this.npGauge = Math.min(100, this.npGauge + amount);
+            }
+
+            tickBuffs() {
+                this.buffs = this.buffs.filter(b => {
+                    b.turns--;
+                    return b.turns > 0;
+                });
+                this.debuffs = this.debuffs.filter(d => {
+                    d.turns--;
+                    return d.turns > 0;
+                });
+                this.stunned = false;
+                this.npSealed = false;
+            }
+
+            tickSkillCooldowns() {
+                this.skills.forEach(s => {
+                    if (s.currentCd > 0) s.currentCd--;
+                });
+            }
+
+            tickPoison() {
+                let totalDamage = 0;
+                this.debuffs.forEach(d => {
+                    if (d.type === 'poison' || d.type === 'curse') {
+                        totalDamage += d.value;
+                    }
+                });
+                if (totalDamage > 0) {
+                    this.hp = Math.max(0, this.hp - totalDamage);
+                    addLog(`${this.name} takes ${formatNumber(totalDamage)} damage from poison/curse!`, 'damage');
+                }
+            }
+        }
+
+        // ==================== CARD SYSTEM ====================
+        function initializeCardDeck() {
+            gameState.cardDeck = [];
+            gameState.usedCards = [];
+
+            gameState.playerServants.forEach((servant, sIdx) => {
+                if (servant.isAlive()) {
+                    servant.cards.forEach((cardType, cIdx) => {
+                        gameState.cardDeck.push({
+                            type: cardType,
+                            servantId: servant.id,
+                            servantIndex: sIdx,
+                            cardIndex: cIdx
+                        });
+                    });
+                }
+            });
+
+            shuffleDeck();
+        }
+
+        function shuffleDeck() {
+            for (let i = gameState.cardDeck.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [gameState.cardDeck[i], gameState.cardDeck[j]] = [gameState.cardDeck[j], gameState.cardDeck[i]];
+            }
+        }
+
+        function drawCards() {
+            // If deck has fewer than 5 cards, refill with used cards
+            if (gameState.cardDeck.length < 5) {
+                gameState.cardDeck = [...gameState.cardDeck, ...gameState.usedCards];
+                gameState.usedCards = [];
+                shuffleDeck();
+            }
+
+            gameState.drawnCards = gameState.cardDeck.splice(0, 5);
+            gameState.selectedCards = [];
+            updateCardsRemaining();
+        }
+
+        function selectCard(index) {
+            if (gameState.phase !== 'card') return;
+            if (gameState.selectedCards.length >= 3) return;
+            if (gameState.selectedCards.includes(index)) return;
+
+            gameState.selectedCards.push(index);
+            renderCommandCards();
+            checkChains();
+
+            if (gameState.selectedCards.length === 3) {
+                document.getElementById('attackBtn').disabled = false;
+            }
+        }
+
+        function resetCardSelection() {
+            gameState.selectedCards = [];
+            document.getElementById('attackBtn').disabled = true;
+            renderCommandCards();
+        }
+
+        function checkChains() {
+            if (gameState.selectedCards.length !== 3) return null;
+
+            const cards = gameState.selectedCards.map(i => gameState.drawnCards[i]);
+            const types = cards.map(c => c.type);
+            const servants = cards.map(c => c.servantId);
+
+            const chains = {
+                brave: servants[0] === servants[1] && servants[1] === servants[2],
+                sameType: types[0] === types[1] && types[1] === types[2] ? types[0] : null,
+                mighty: new Set(types).size === 3
+            };
+
+            return chains;
+        }
+
+        // ==================== DAMAGE CALCULATOR ====================
+        function calculateDamage(attacker, defender, cardType, position, firstCardType, chains, isCrit, isNp = false, npMult = 1) {
+            let damage = attacker.atk;
+
+            // Class ATK modifier
+            damage *= CLASS_ATK_MOD[attacker.class];
+
+            // Class advantage
+            damage *= getClassAdvantage(attacker.class, defender.class);
+
+            if (isNp) {
+                // NP damage
+                damage *= npMult;
+            } else {
+                // Card base value
+                damage *= CARD_BASE_VALUE[cardType];
+
+                // Position modifier
+                damage *= POSITION_MOD[position];
+
+                // First card bonus (Buster first = +50% damage to all)
+                if (firstCardType === CARD_TYPES.BUSTER) {
+                    damage *= 1.5;
+                }
+
+                // Card type buff
+                damage *= attacker.getCardMod(cardType);
+
+                // Same-type chain bonus (Buster Chain = +20%)
+                if (chains && chains.sameType === CARD_TYPES.BUSTER) {
+                    damage *= 1.2;
+                }
+
+                // Mighty chain bonus (+10%)
+                if (chains && chains.mighty) {
+                    damage *= 1.1;
+                }
+
+                // Critical hit
+                if (isCrit) {
+                    damage *= 2.0;
+                }
+            }
+
+            // Random modifier (0.9 ~ 1.1)
+            damage *= random(0.9, 1.1);
+
+            return Math.floor(damage);
+        }
+
+        function calculateNpGain(cardType, position, firstCardType, chains, servant) {
+            let gain = CARD_NP_GAIN[cardType] * 10; // Base NP gain
+
+            // Position modifier
+            gain *= POSITION_MOD[position];
+
+            // First card bonus (Arts first = +30% NP gain)
+            if (firstCardType === CARD_TYPES.ARTS) {
+                gain *= 1.3;
+            }
+
+            // Mighty chain bonus (+10%)
+            if (chains && chains.mighty) {
+                gain *= 1.1;
+            }
+
+            // Servant's NP gain rate
+            gain *= servant.npGainRate;
+
+            return Math.floor(gain);
+        }
+
+        function calculateStarGain(cardType, position, firstCardType, chains, servant, isCrit) {
+            let stars = CARD_STAR_GAIN[cardType];
+
+            // Position modifier
+            stars *= POSITION_MOD[position];
+
+            // First card bonus (Quick first = +20% star gain)
+            if (firstCardType === CARD_TYPES.QUICK) {
+                stars *= 1.2;
+            }
+
+            // Mighty chain bonus (+10%)
+            if (chains && chains.mighty) {
+                stars *= 1.1;
+            }
+
+            // Servant's star gen rate
+            stars *= servant.starGenRate;
+
+            // Crit bonus
+            if (isCrit) {
+                stars *= 1.5;
+            }
+
+            return Math.floor(stars + random(0, 1));
+        }
+
+        // ==================== BATTLE ENGINE ====================
+        async function executeAttack() {
+            if (gameState.selectedCards.length !== 3) return;
+
+            gameState.phase = 'attack';
+            document.getElementById('attackBtn').disabled = true;
+
+            const chains = checkChains();
+            const cards = gameState.selectedCards.map(i => gameState.drawnCards[i]);
+            const firstCardType = cards[0].type;
+
+            // Log chain types
+            if (chains.brave) {
+                addLog('🔥 BRAVE CHAIN! Extra Attack incoming!', 'chain');
+            }
+            if (chains.sameType) {
+                const chainName = chains.sameType.toUpperCase();
+                addLog(`✨ ${chainName} CHAIN activated!`, 'chain');
+            }
+            if (chains.mighty) {
+                addLog('⚡ MIGHTY CHAIN! All bonuses active!', 'chain');
+            }
+
+            // Execute NP first if queued
+            for (const servantId of gameState.npQueue) {
+                const servant = gameState.playerServants.find(s => s.id === servantId);
+                if (servant && servant.isAlive() && !servant.npSealed) {
+                    await executeNp(servant);
+                }
+            }
+            gameState.npQueue = [];
+
+            // Execute card attacks
+            for (let i = 0; i < 3; i++) {
+                const card = cards[i];
+                const servant = gameState.playerServants[card.servantIndex];
+
+                if (!servant.isAlive()) continue;
+                if (servant.stunned) {
+                    addLog(`${servant.name} is stunned!`, 'damage');
+                    continue;
+                }
+
+                // Determine if crit
+                const critRoll = Math.random() * 100;
+                const isCrit = critRoll < gameState.critBonusPercent;
+
+                if (isCrit && gameState.criticalStars > 0) {
+                    gameState.criticalStars = Math.max(0, gameState.criticalStars - 5);
+                    triggerScreenFlash();
+                }
+
+                // Get target (first alive enemy)
+                const target = gameState.enemyServants.find(e => e.isAlive());
+                if (!target) break;
+
+                const damage = calculateDamage(
+                    servant, target, card.type, i, firstCardType, chains, isCrit
+                );
+
+                const actualDamage = target.takeDamage(damage);
+
+                const critText = isCrit ? ' 💥CRITICAL!' : '';
+                addLog(`${servant.name} [${card.type.toUpperCase()}] → ${target.name}: ${formatNumber(actualDamage)} damage${critText}`, isCrit ? 'crit' : 'damage');
+
+                // NP gain
+                const npGain = calculateNpGain(card.type, i, firstCardType, chains, servant);
+                servant.chargeNp(npGain);
+
+                // Star gain
+                const stars = calculateStarGain(card.type, i, firstCardType, chains, servant, isCrit);
+                gameState.criticalStars += stars;
+
+                renderAll();
+                await sleep(600);
+
+                if (!target.isAlive()) {
+                    addLog(`${target.name} has been defeated!`, 'chain');
+                    break;
+                }
+            }
+
+            // Arts Chain bonus: +20% NP to all participants
+            if (chains.sameType === CARD_TYPES.ARTS) {
+                const participantIds = new Set(cards.map(c => c.servantId));
+                gameState.playerServants.forEach(s => {
+                    if (participantIds.has(s.id) && s.isAlive()) {
+                        s.chargeNp(20);
+                        addLog(`${s.name} gains +20% NP from Arts Chain!`, 'skill');
+                    }
+                });
+            }
+
+            // Quick Chain bonus: +10 stars
+            if (chains.sameType === CARD_TYPES.QUICK) {
+                gameState.criticalStars += 10;
+                addLog('Quick Chain: +10 Critical Stars!', 'skill');
+            }
+
+            // Brave Chain: Extra Attack
+            if (chains.brave) {
+                const braveServant = gameState.playerServants.find(s => s.id === cards[0].servantId);
+                const target = gameState.enemyServants.find(e => e.isAlive());
+
+                if (braveServant && braveServant.isAlive() && target) {
+                    await sleep(400);
+
+                    // Extra attack multiplier (3.5x if same type chain too)
+                    const extraMult = chains.sameType ? 3.5 : 2.5;
+                    const extraDamage = Math.floor(braveServant.atk * CLASS_ATK_MOD[braveServant.class] *
+                        getClassAdvantage(braveServant.class, target.class) * extraMult * random(0.9, 1.1));
+
+                    const actualDamage = target.takeDamage(extraDamage);
+                    addLog(`${braveServant.name} [EXTRA] → ${target.name}: ${formatNumber(actualDamage)} damage`, 'chain');
+
+                    renderAll();
+                    await sleep(600);
+                }
+            }
+
+            // Move used cards
+            cards.forEach(c => {
+                gameState.usedCards.push(c);
+            });
+
+            // Check victory
+            if (!gameState.enemyServants.some(e => e.isAlive())) {
+                endGame(true);
+                return;
+            }
+
+            renderAll();
+            await sleep(500);
+
+            // Enemy turn
+            await executeEnemyTurn();
+        }
+
+        async function executeNp(servant) {
+            if (servant.npGauge < 100 || servant.npSealed) return;
+
+            servant.npGauge = 0;
+            addLog(`💠 ${servant.name} activates ${servant.npName}!`, 'np');
+
+            await sleep(500);
+
+            const targets = servant.npTarget === 'aoe'
+                ? gameState.enemyServants.filter(e => e.isAlive())
+                : [gameState.enemyServants.find(e => e.isAlive())].filter(Boolean);
+
+            for (const target of targets) {
+                const damage = calculateDamage(
+                    servant, target, servant.npType, 0, null, null, false, true, servant.npMult
+                );
+
+                const actualDamage = target.takeDamage(damage);
+                addLog(`${servant.npName} → ${target.name}: ${formatNumber(actualDamage)} damage`, 'np');
+
+                // Cu's Gae Bolg applies stun
+                if (servant.id === 'cu' && Math.random() < 0.5) {
+                    target.stunned = true;
+                    addLog(`${target.name} is stunned!`, 'skill');
+                }
+
+                renderAll();
+            }
+
+            await sleep(400);
+        }
+
+        async function executeEnemyTurn() {
+            gameState.phase = 'enemy';
+            addLog(`── Enemy Turn ──`, 'turn');
+
+            for (const enemy of gameState.enemyServants) {
+                if (!enemy.isAlive()) continue;
+                if (enemy.stunned) {
+                    addLog(`${enemy.name} is stunned and cannot act!`, 'damage');
+                    continue;
+                }
+
+                // Use skills if CD is 0
+                for (const skill of enemy.skills) {
+                    if (skill.currentCd === 0) {
+                        await executeEnemySkill(enemy, skill);
+                        skill.currentCd = skill.maxCd;
+                        await sleep(400);
+                    }
+                }
+
+                // Use NP if available
+                if (enemy.npGauge >= 100 && !enemy.npSealed) {
+                    await executeEnemyNp(enemy);
+                } else {
+                    // Normal attack
+                    const target = gameState.playerServants.find(s => s.isAlive());
+                    if (target) {
+                        const cardType = enemy.cards[randomInt(0, enemy.cards.length - 1)];
+                        const damage = calculateDamage(enemy, target, cardType, 0, null, null, false);
+                        const actualDamage = target.takeDamage(damage);
+
+                        addLog(`${enemy.name} attacks ${target.name}: ${formatNumber(actualDamage)} damage`, 'damage');
+
+                        // Player NP charge on hit
+                        target.chargeNp(3);
+
+                        renderAll();
+                        await sleep(500);
+                    }
+                }
+
+                // Charge NP
+                enemy.chargeNp(10);
+            }
+
+            // Check defeat
+            if (!gameState.playerServants.some(s => s.isAlive())) {
+                endGame(false);
+                return;
+            }
+
+            // End turn processing
+            await endTurn();
+        }
+
+        async function executeEnemySkill(enemy, skill) {
+            addLog(`${enemy.name} uses ${skill.name}!`, 'skill');
+
+            switch (skill.effect) {
+                case 'selfBusterUp':
+                    enemy.buffs.push({ type: 'busterUp', value: skill.value, turns: skill.duration });
+                    break;
+                case 'enemyDefDown':
+                    const target = gameState.playerServants.find(s => s.isAlive());
+                    if (target) {
+                        target.debuffs.push({ type: 'defDown', value: skill.value, turns: skill.duration });
+                        addLog(`${target.name}'s DEF decreased!`, 'damage');
+                    }
+                    break;
+                case 'selfNpCharge':
+                    enemy.chargeNp(skill.value);
+                    break;
+            }
+
+            renderAll();
+        }
+
+        async function executeEnemyNp(enemy) {
+            enemy.npGauge = 0;
+            addLog(`⚠️ ${enemy.name} activates ${enemy.npName}!`, 'np');
+
+            triggerScreenShake();
+            await sleep(600);
+
+            const targets = enemy.npTarget === 'aoe'
+                ? gameState.playerServants.filter(s => s.isAlive())
+                : [gameState.playerServants.find(s => s.isAlive())].filter(Boolean);
+
+            for (const target of targets) {
+                const damage = calculateDamage(
+                    enemy, target, enemy.npType, 0, null, null, false, true, enemy.npMult
+                );
+
+                const actualDamage = target.takeDamage(damage);
+                addLog(`${enemy.npName} → ${target.name}: ${formatNumber(actualDamage)} damage`, 'np');
+
+                renderAll();
+                await sleep(300);
+            }
+        }
+
+        async function endTurn() {
+            // Tick buffs/debuffs
+            [...gameState.playerServants, ...gameState.enemyServants].forEach(s => {
+                s.tickBuffs();
+                s.tickPoison();
+                s.tickSkillCooldowns();
+            });
+
+            // Natural star decay
+            gameState.criticalStars = Math.max(0, gameState.criticalStars - 3);
+
+            // Update crit chance
+            gameState.critBonusPercent = Math.min(100, gameState.criticalStars * 2);
+
+            // Next turn
+            gameState.turn++;
+            gameState.phase = 'skill';
+
+            // Draw new cards
+            drawCards();
+
+            addLog(`── Turn ${gameState.turn} ──`, 'turn');
+
+            renderAll();
+        }
+
+        // ==================== SKILL SYSTEM ====================
+        function useSkill(servantIndex, skillIndex) {
+            if (gameState.phase !== 'skill' && gameState.phase !== 'card') return;
+
+            const servant = gameState.playerServants[servantIndex];
+            if (!servant.isAlive()) return;
+
+            const skill = servant.skills[skillIndex];
+            if (skill.currentCd > 0) return;
+
+            skill.currentCd = skill.maxCd;
+            addLog(`${servant.name} uses ${skill.name}!`, 'skill');
+
+            switch (skill.effect) {
+                case 'partyAtkUp':
+                    gameState.playerServants.forEach(s => {
+                        if (s.isAlive()) {
+                            s.buffs.push({ type: 'atkUp', value: skill.value, turns: skill.duration });
+                        }
+                    });
+                    addLog('Party ATK increased!', 'skill');
+                    break;
+
+                case 'selfBusterUp':
+                    servant.buffs.push({ type: 'busterUp', value: skill.value, turns: skill.duration });
+                    break;
+
+                case 'selfArtsUp':
+                    servant.buffs.push({ type: 'artsUp', value: skill.value, turns: skill.duration });
+                    break;
+
+                case 'selfQuickUp':
+                    servant.buffs.push({ type: 'quickUp', value: skill.value, turns: skill.duration });
+                    break;
+
+                case 'gainStars':
+                    gameState.criticalStars += skill.value;
+                    addLog(`Gained ${skill.value} Critical Stars!`, 'skill');
+                    break;
+
+                case 'critUp':
+                    gameState.critBonusPercent = Math.min(100, gameState.critBonusPercent + skill.value * 100);
+                    break;
+
+                case 'npSeal':
+                    const enemy = gameState.enemyServants.find(e => e.isAlive());
+                    if (enemy) {
+                        enemy.npSealed = true;
+                        addLog(`${enemy.name}'s NP is sealed!`, 'skill');
+                    }
+                    break;
+
+                case 'guts':
+                    servant.guts = skill.value;
+                    addLog(`${servant.name} gained Guts!`, 'skill');
+                    break;
+
+                case 'selfBusterUpEvade':
+                    servant.buffs.push({ type: 'busterUp', value: skill.value, turns: skill.duration });
+                    servant.evade = 1;
+                    addLog(`${servant.name} gained Evade!`, 'skill');
+                    break;
+
+                case 'selfQuickNpCharge':
+                    servant.buffs.push({ type: 'quickUp', value: skill.quickValue, turns: skill.duration });
+                    servant.chargeNp(skill.npValue);
+                    addLog(`${servant.name} charged ${skill.npValue}% NP!`, 'skill');
+                    break;
+            }
+
+            gameState.phase = 'card';
+            renderAll();
+        }
+
+        function toggleNp(servantId) {
+            if (gameState.phase !== 'skill' && gameState.phase !== 'card') return;
+
+            const servant = gameState.playerServants.find(s => s.id === servantId);
+            if (!servant || !servant.isAlive() || servant.npGauge < 100) return;
+
+            const idx = gameState.npQueue.indexOf(servantId);
+            if (idx === -1) {
+                gameState.npQueue.push(servantId);
+            } else {
+                gameState.npQueue.splice(idx, 1);
+            }
+
+            gameState.phase = 'card';
+            renderAll();
+        }
+
+        // ==================== UI RENDERING ====================
+        function renderAll() {
+            renderEnemyArea();
+            renderPlayerArea();
+            renderCommandCards();
+            renderStars();
+            updateTurnInfo();
+        }
+
+        function renderEnemyArea() {
+            const container = document.getElementById('enemyArea');
+            container.innerHTML = gameState.enemyServants.map(enemy => `
+                <div class="servant-card">
+                    <div class="servant-icon ${enemy.class}">
+                        ${enemy.icon}
+                        <span class="class-badge">${enemy.class.toUpperCase()}</span>
+                    </div>
+                    <div class="servant-info">
+                        <div class="servant-name">${enemy.name}</div>
+                        <div class="stat-bar">
+                            <div class="stat-bar-fill hp ${enemy.hp / enemy.maxHp < 0.3 ? 'low' : ''}"
+                                 style="width: ${(enemy.hp / enemy.maxHp) * 100}%"></div>
+                            <span class="stat-bar-text">HP: ${formatNumber(enemy.hp)} / ${formatNumber(enemy.maxHp)}</span>
+                        </div>
+                        <div class="stat-bar">
+                            <div class="stat-bar-fill np" style="width: ${Math.min(100, enemy.npGauge)}%"></div>
+                            <span class="stat-bar-text">NP: ${Math.floor(enemy.npGauge)}%</span>
+                        </div>
+                        <div class="status-effects">
+                            ${enemy.buffs.map(b => `
+                                <div class="status-icon buff" title="${b.type}">
+                                    ${b.type === 'busterUp' ? 'B↑' : b.type === 'atkUp' ? 'A↑' : '?'}
+                                    <span class="status-turns">${b.turns}</span>
+                                </div>
+                            `).join('')}
+                            ${enemy.stunned ? '<div class="status-icon debuff" title="Stunned">ST</div>' : ''}
+                            ${enemy.npSealed ? '<div class="status-icon debuff" title="NP Sealed">NP</div>' : ''}
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderPlayerArea() {
+            const container = document.getElementById('playerServants');
+            container.innerHTML = gameState.playerServants.map((servant, sIdx) => `
+                <div class="player-servant ${servant.isAlive() ? '' : 'dead'}">
+                    <div class="servant-card">
+                        <div class="servant-icon ${servant.class}">
+                            ${servant.icon}
+                            <span class="class-badge">${servant.class.toUpperCase()}</span>
+                        </div>
+                        <div class="servant-info">
+                            <div class="servant-name">${servant.name}</div>
+                            <div class="stat-bar">
+                                <div class="stat-bar-fill hp ${servant.hp / servant.maxHp < 0.3 ? 'low' : ''}"
+                                     style="width: ${(servant.hp / servant.maxHp) * 100}%"></div>
+                                <span class="stat-bar-text">HP: ${formatNumber(servant.hp)} / ${formatNumber(servant.maxHp)}</span>
+                            </div>
+                            <div class="stat-bar">
+                                <div class="stat-bar-fill np" style="width: ${Math.min(100, servant.npGauge)}%"></div>
+                                <span class="stat-bar-text">NP: ${Math.floor(servant.npGauge)}%</span>
+                            </div>
+                            <div class="status-effects">
+                                ${servant.buffs.map(b => `
+                                    <div class="status-icon buff" title="${b.type}">
+                                        ${b.type.includes('Up') ? '↑' : '?'}
+                                        <span class="status-turns">${b.turns}</span>
+                                    </div>
+                                `).join('')}
+                                ${servant.guts > 0 ? '<div class="status-icon special" title="Guts">G</div>' : ''}
+                                ${servant.evade > 0 ? '<div class="status-icon special" title="Evade">E</div>' : ''}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="skills-container">
+                        ${servant.skills.map((skill, skIdx) => `
+                            <button class="skill-btn"
+                                    onclick="useSkill(${sIdx}, ${skIdx})"
+                                    ${skill.currentCd > 0 || !servant.isAlive() ? 'disabled' : ''}
+                                    title="${skill.desc}">
+                                ${skill.name.substring(0, 10)}
+                                ${skill.currentCd > 0 ? `<span class="cooldown">${skill.currentCd}</span>` : ''}
+                            </button>
+                        `).join('')}
+                    </div>
+                    <button class="np-button ${gameState.npQueue.includes(servant.id) ? 'active' : ''}"
+                            onclick="toggleNp('${servant.id}')"
+                            ${servant.npGauge < 100 || !servant.isAlive() ? 'disabled' : ''}>
+                        ${servant.npName}
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function renderCommandCards() {
+            const container = document.getElementById('commandCards');
+            const chains = gameState.selectedCards.length === 3 ? checkChains() : null;
+
+            container.innerHTML = gameState.drawnCards.map((card, idx) => {
+                const servant = gameState.playerServants.find(s => s.id === card.servantId);
+                const isSelected = gameState.selectedCards.includes(idx);
+                const selectOrder = gameState.selectedCards.indexOf(idx);
+
+                let chainBadge = '';
+                if (chains && isSelected) {
+                    if (chains.brave) chainBadge = '<span class="chain-badge brave">BRAVE</span>';
+                    else if (chains.sameType) chainBadge = `<span class="chain-badge ${chains.sameType}-chain">${chains.sameType.toUpperCase()}</span>`;
+                    else if (chains.mighty) chainBadge = '<span class="chain-badge mighty">MIGHTY</span>';
+                }
+
+                return `
+                    <div class="command-card ${card.type} ${isSelected ? 'selected' : ''}"
+                         onclick="selectCard(${idx})">
+                        ${isSelected ? `<span class="card-order">${selectOrder + 1}</span>` : ''}
+                        <span class="card-type">${card.type.toUpperCase()}</span>
+                        <span class="card-servant">${servant ? servant.name : 'Unknown'}</span>
+                        ${chainBadge}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderStars() {
+            document.getElementById('starsCount').textContent = gameState.criticalStars;
+            document.getElementById('critChance').textContent = Math.min(100, gameState.criticalStars * 2);
+        }
+
+        function updateTurnInfo() {
+            document.getElementById('turnNumber').textContent = gameState.turn;
+            document.getElementById('cardsRemaining').textContent = gameState.cardDeck.length;
+        }
+
+        function updateCardsRemaining() {
+            document.getElementById('cardsRemaining').textContent = gameState.cardDeck.length;
+        }
+
+        function addLog(message, type = '') {
+            const log = document.getElementById('battleLog');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = message;
+            log.appendChild(entry);
+            log.scrollTop = log.scrollHeight;
+
+            gameState.battleLog.push({ message, type });
+        }
+
+        // ==================== EFFECTS ====================
+        function triggerScreenFlash() {
+            const flash = document.getElementById('screenFlash');
+            flash.classList.add('active');
+            setTimeout(() => flash.classList.remove('active'), 150);
+        }
+
+        function triggerScreenShake() {
+            const container = document.getElementById('gameContainer');
+            container.classList.add('screen-shake');
+            setTimeout(() => container.classList.remove('screen-shake'), 500);
+        }
+
+        // ==================== GAME FLOW ====================
+        function endGame(victory) {
+            const overlay = document.getElementById('gameOverOverlay');
+            const text = document.getElementById('gameOverText');
+
+            overlay.classList.add('active');
+            text.textContent = victory ? 'VICTORY' : 'DEFEAT';
+            text.className = `game-over-text ${victory ? 'victory' : 'defeat'}`;
+        }
+
+        function restartGame() {
+            document.getElementById('gameOverOverlay').classList.remove('active');
+            initializeGame();
+        }
+
+        function initializeGame() {
+            // Reset state
+            gameState = {
+                turn: 1,
+                phase: 'skill',
+                playerServants: [],
+                enemyServants: [],
+                cardDeck: [],
+                drawnCards: [],
+                usedCards: [],
+                selectedCards: [],
+                criticalStars: 0,
+                critBonusPercent: 0,
+                npQueue: [],
+                battleLog: []
+            };
+
+            // Create servants
+            gameState.playerServants = [
+                new Servant(SERVANT_DATA.artoria),
+                new Servant(SERVANT_DATA.emiya),
+                new Servant(SERVANT_DATA.cu)
+            ];
+
+            gameState.enemyServants = [
+                new Servant(SERVANT_DATA.heracles, true)
+            ];
+
+            // Initialize card deck
+            initializeCardDeck();
+            drawCards();
+
+            // Clear log
+            document.getElementById('battleLog').innerHTML = '';
+            addLog('── Battle Start! ──', 'turn');
+            addLog(`Turn ${gameState.turn}`, 'turn');
+
+            // Render
+            renderAll();
+
+            // Enable card selection
+            gameState.phase = 'card';
+        }
+
+        // ==================== INITIALIZATION ====================
+        window.addEventListener('load', () => {
+            initializeGame();
+
+            // Hide loading screen
+            setTimeout(() => {
+                document.getElementById('loading').classList.add('hidden');
+            }, 500);
+        });
+    </script>
+</body>
+</html>
